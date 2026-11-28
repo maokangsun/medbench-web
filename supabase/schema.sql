@@ -355,10 +355,28 @@ create policy "Admin or submitter of pending item can delete"
   using (public.is_admin() or (auth.uid() = user_id and status = 'pending'));
 
 -- ============================================================================
--- 6. SET YOUR ADMIN GITHUB USERNAME HERE!
---    Replace 'YOUR_GITHUB_USERNAME' with your real GitHub login handle
---    (e.g., if your profile is https://github.com/octocat, use 'octocat').
+-- 6. BACKFILL EXISTING GITHUB USERS & SET ADMIN GITHUB USERNAME
+--    Backfills public.profiles in case you logged in BEFORE running this SQL.
 -- ============================================================================
+insert into public.profiles (id, github_username, full_name, avatar_url, is_github_verified)
+select
+  u.id,
+  coalesce(
+    nullif(trim(u.raw_user_meta_data ->> 'user_name'), ''),
+    nullif(trim(u.raw_user_meta_data ->> 'preferred_username'), ''),
+    'github_' || left(u.id::text, 8)
+  ),
+  coalesce(u.raw_user_meta_data ->> 'full_name', u.raw_user_meta_data ->> 'name', ''),
+  coalesce(u.raw_user_meta_data ->> 'avatar_url', ''),
+  true
+from auth.users u
+where (u.raw_app_meta_data ->> 'provider' = 'github')
+   or (coalesce(u.raw_app_meta_data -> 'providers', '[]'::jsonb) ? 'github')
+on conflict (id) do update set
+  github_username = excluded.github_username,
+  avatar_url = excluded.avatar_url,
+  is_github_verified = true;
+
 insert into public.admin_allowlist (github_username, note)
-values ('YOUR_GITHUB_USERNAME', 'Primary GitHub Admin')
+values ('maokangsun', 'Primary GitHub Admin')
 on conflict (github_username) do nothing;

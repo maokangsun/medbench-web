@@ -50,8 +50,8 @@
 ## 第 3 步：填写前端公开配置 `web/js/config.js`
 
 1. 在 Supabase 控制台进入 **Project Settings → Data API**（或 **API Keys**），复制：
-   - **Project URL**（`https://xxxxxx.supabase.co`）
-   - **`anon` / `public` key**（⚠️ 注意：只填 `anon public` key，**绝对不要填 `service_role` / `secret` key**！）
+   - **Project URL**（只要主域名 `https://xxxxxx.supabase.co`，⚠️ **千万不要复制成带 `/rest/v1` 后缀的 Data API Endpoint！**）
+   - **`Publishable key` 或 `anon public` key**（⚠️ 注意：只填公开 Key，**绝对不要填 `Secret key` / `service_role` key**！）
 2. 打开 [js/config.js](file:///Users/sunmaokang/Downloads/medbench-audit/web/js/config.js)，填入这两个值：
    ```js
    export const APP_CONFIG = {

@@ -5,10 +5,21 @@ import { APP_CONFIG } from "./config.js";
 
 let _client = null;
 
+export function normalizeSupabaseUrl(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return "";
+  try {
+    return new URL(s).origin;
+  } catch {
+    return s.replace(/\/rest\/v1\/?$/i, "").replace(/\/+$/, "");
+  }
+}
+
 export function isSupabaseConfigured() {
+  const cleanUrl = normalizeSupabaseUrl(APP_CONFIG.SUPABASE_URL);
   return Boolean(
-    APP_CONFIG.SUPABASE_URL &&
-    APP_CONFIG.SUPABASE_URL.startsWith("https://") &&
+    cleanUrl &&
+    cleanUrl.startsWith("https://") &&
     APP_CONFIG.SUPABASE_ANON_KEY &&
     APP_CONFIG.SUPABASE_ANON_KEY.length > 20
   );
@@ -18,7 +29,7 @@ export async function getSupabase() {
   if (!isSupabaseConfigured()) return null;
   if (_client) return _client;
   const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
-  _client = createClient(APP_CONFIG.SUPABASE_URL, APP_CONFIG.SUPABASE_ANON_KEY, {
+  _client = createClient(normalizeSupabaseUrl(APP_CONFIG.SUPABASE_URL), APP_CONFIG.SUPABASE_ANON_KEY, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,

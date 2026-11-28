@@ -188,8 +188,20 @@ async function initData() {
     state.backendMode = "supabase";
     const sb = await getSupabase();
     await refreshSupabaseData();
-    sb?.auth.onAuthStateChange(async () => {
+
+    // Surface OAuth callback errors cleanly (e.g. bad_oauth_state) instead of failing silently
+    const urlParams = new URLSearchParams(window.location.search);
+    const oauthErr = urlParams.get("error_description") || urlParams.get("error");
+    if (oauthErr) {
+      setTimeout(() => showToast(`GitHub 登录未完成：${oauthErr}（请重新点右上角 GitHub 登录）`), 300);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+
+    sb?.auth.onAuthStateChange(async (event) => {
       await refreshSupabaseData();
+      if (event === "SIGNED_IN" && (window.location.search.includes("code=") || window.location.hash.includes("access_token="))) {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
       renderAll();
     });
   } else {
