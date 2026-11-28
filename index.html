@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MedBench Atlas · 医学 AI 基准全景审计与推荐平台 (Beta)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" id="brand-home" role="button" tabindex="0">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+            <rect x="2" y="2" width="28" height="28" rx="8" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M16 7.5V24.5M7.5 16H24.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="16" cy="16" r="4.2" fill="var(--bg-surface)" stroke="currentColor" stroke-width="1.8"/>
+            <circle cx="16" cy="16" r="1.5" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">
+            MedBench Atlas
+            <span class="beta-chip">BETA</span>
+          </div>
+          <div class="brand-sub" data-i18n="brandSub">Benchmark of Medical AI Benchmarks · 2022.12–2026.10</div>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="Primary Navigation">
+        <button class="nav-tab active" data-view="leaderboard" data-i18n="navLeaderboard">排行榜与推荐</button>
+        <button class="nav-tab" data-view="analytics" data-i18n="navAnalytics">全景洞察</button>
+        <button class="nav-tab" data-view="methodology" data-i18n="navMethodology">v1.5 审计标准</button>
+        <button class="nav-tab hidden" id="nav-moderation" data-view="moderation">
+          <span data-i18n="navModeration">审核队列</span>
+          <span class="pending-count-pill hidden" id="pending-count-pill">0</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="auth-slot" id="auth-slot"></div>
+        <button class="icon-btn" id="btn-lang" title="Switch Language / 切换语言">EN</button>
+        <button class="icon-btn" id="btn-theme" title="Toggle Dark Mode / 切换深浅主题" aria-label="Toggle theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <button class="btn btn-primary" id="btn-open-submit">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M10 4v12M4 10h12" stroke-linecap="round"/>
+          </svg>
+          <span data-i18n="btnSubmit">添加 Benchmark</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== VIEW 1: LEADERBOARD & RECOMMENDATIONS ==================== -->
+    <section id="view-leaderboard" class="view-section active">
+      <!-- Compact Clinical Editorial Hero + Live KPI Strip -->
+      <div class="hero-card">
+        <div class="hero-main">
+          <div class="hero-eyebrow">
+            <span class="live-dot"></span>
+            <span data-i18n="heroEyebrow">全模态医学 AI 基准审计图谱 · 真实语料库接入</span>
+            <span class="storage-pill" id="storage-pill">Local Mode</span>
+          </div>
+          <h1 class="hero-title" data-i18n="heroTitle">帮你从 2,100+ 医学 Benchmark 中，挑出真正可信的 2–3 个基准</h1>
+          <p class="hero-desc" data-i18n="heroDesc">
+            覆盖 2022.12–2026.10 医学期刊、顶会与高引预印本。融合 <strong>Citation 引用影响</strong>、<strong>v1.5 LLM 证据审计分</strong>（5 领域 21 维度附论文原文引文）与 <strong>社区/临床人工打分</strong>，支持按医学方向筛选、自由调权排序与提交新基准。
+          </p>
+        </div>
+        <div class="kpi-grid" id="kpi-grid">
+          <!-- populated by JS -->
+        </div>
+      </div>
+
+      <!-- Signed-in user's own pending/rejected submissions status strip -->
+      <div class="my-sub-banner hidden" id="my-sub-banner"></div>
+
+      <!-- Direction Tabs (9 Medical Directions) -->
+      <div class="directions-wrap">
+        <div class="section-header-inline">
+          <h2 class="mini-heading" data-i18n="directionsHeading">医学研究方向 · Directions</h2>
+          <label class="demo-toggle" title="Toggle built-in beta demo community reviews">
+            <input type="checkbox" id="toggle-demo-reviews" checked />
+            <span data-i18n="toggleDemoLabel">含测试版演示人工评分 (Beta Seed)</span>
+          </label>
+        </div>
+        <div class="direction-pills" id="direction-pills" role="tablist">
+          <!-- populated by JS -->
+        </div>
+      </div>
+
+      <!-- Top Recommendations Spotlight for Current Direction -->
+      <section class="recommendations-section" aria-label="Top Recommendations">
+        <div class="rec-header">
+          <div>
+            <div class="rec-title-row">
+              <span class="rec-badge" data-i18n="topRecBadge">TOP RECOMMENDATIONS</span>
+              <h2 class="section-title" id="rec-heading">全方向精选推荐</h2>
+            </div>
+            <p class="section-subtitle" id="rec-subtitle">优先推荐已完成 v1.5 审计且具备高临床核验、透明度与社区认可度的代表基准</p>
+          </div>
+          <div class="rec-header-actions">
+            <label class="inline-check">
+              <input type="checkbox" id="toggle-rec-audited-only" checked />
+              <span data-i18n="recAuditedOnly">优先展示已深度审计</span>
+            </label>
+          </div>
+        </div>
+        <div class="rec-grid" id="rec-grid">
+          <!-- populated by JS -->
+        </div>
+      </section>
+
+      <!-- Weight Studio (Transparent Customizable Total Score) -->
+      <div class="weight-studio" id="weight-studio">
+        <div class="weight-studio-head">
+          <div class="weight-title-group">
+            <span class="weight-icon" aria-hidden="true">⚖</span>
+            <strong data-i18n="weightTitle">综合分权重配置 · Total Score Formula</strong>
+            <span class="mono-formula" id="formula-preview">Total = 45% LLM + 35% Human + 20% Citation</span>
+          </div>
+          <div class="preset-group" id="weight-presets">
+            <button class="preset-btn active" data-preset="balanced" data-i18n="presetBalanced">平衡默认 (45/35/20)</button>
+            <button class="preset-btn" data-preset="rigor" data-i18n="presetRigor">临床严谨优先 (65/25/10)</button>
+            <button class="preset-btn" data-preset="community" data-i18n="presetCommunity">社区口碑优先 (25/60/15)</button>
+            <button class="preset-btn" data-preset="impact" data-i18n="presetImpact">高引影响优先 (25/20/55)</button>
+          </div>
+        </div>
+        <div class="weight-sliders">
+          <div class="slider-item">
+            <div class="slider-label">
+              <span class="dot dot-teal"></span>
+              <span data-i18n="labelLLM">LLM 审计分</span>
+              <strong class="mono" id="val-w-llm">45%</strong>
+            </div>
+            <input type="range" id="slider-llm" min="0" max="100" step="5" value="45" />
+          </div>
+          <div class="slider-item">
+            <div class="slider-label">
+              <span class="dot dot-indigo"></span>
+              <span data-i18n="labelHuman">人工社区分</span>
+              <strong class="mono" id="val-w-human">35%</strong>
+            </div>
+            <input type="range" id="slider-human" min="0" max="100" step="5" value="35" />
+          </div>
+          <div class="slider-item">
+            <div class="slider-label">
+              <span class="dot dot-amber"></span>
+              <span data-i18n="labelCitation">引用影响力</span>
+              <strong class="mono" id="val-w-cit">20%</strong>
+            </div>
+            <input type="range" id="slider-cit" min="0" max="100" step="5" value="20" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Filter & Sort Toolbar -->
+      <div class="toolbar-card">
+        <div class="toolbar-row-top">
+          <div class="search-box">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="9" cy="9" r="6"/><path d="m14 14 4 4" stroke-linecap="round"/>
+            </svg>
+            <input type="text" id="search-input" placeholder="搜索 Benchmark 名称、论文标题、期刊/顶会、任务或 bibkey..." />
+            <button class="clear-search hidden" id="btn-clear-search" aria-label="Clear search">×</button>
+          </div>
+
+          <div class="sort-segmented" id="sort-pills" role="group" aria-label="Sort by">
+            <span class="sort-caption" data-i18n="sortBy">排序</span>
+            <button class="sort-pill active" data-sort="total" data-i18n="sortTotal">综合分 Total</button>
+            <button class="sort-pill" data-sort="llm" data-i18n="sortLLM">LLM 审计分</button>
+            <button class="sort-pill" data-sort="human" data-i18n="sortHuman">人工评分</button>
+            <button class="sort-pill" data-sort="citations" data-i18n="sortCitations">引用量</button>
+            <button class="sort-pill" data-sort="cpm" data-i18n="sortCpm">月均引用</button>
+            <button class="sort-pill" data-sort="year" data-i18n="sortYear">最新年份</button>
+          </div>
+        </div>
+
+        <div class="toolbar-row-filters">
+          <select id="filter-audit" class="filter-select" aria-label="Audit Status">
+            <option value="all" data-i18n="optAuditAll">全部审计状态</option>
+            <option value="audited_any" data-i18n="optAuditDone">已完成 LLM 审计 (v1.5 / Pilot / 自审)</option>
+            <option value="v15" data-i18n="optAuditV15">仅 v1.4/v1.5 全量 21 维审计 (70)</option>
+            <option value="rated" data-i18n="optAuditRated">已有社区人工评分</option>
+            <option value="community" data-i18n="optAuditCommunity">社区新提交 Benchmark</option>
+          </select>
+
+          <select id="filter-tier" class="filter-select" aria-label="Evidence Tier">
+            <option value="all" data-i18n="optTierAll">全部发表层级</option>
+            <option value="peer_reviewed" data-i18n="optTierPeer">Peer-Reviewed (期刊/顶会)</option>
+            <option value="high_cited_preprint" data-i18n="optTierPreprint">High-Cited Preprint (高引预印本)</option>
+            <option value="published_other_high_cited" data-i18n="optTierOther">Published Other High-Cited</option>
+            <option value="community_submitted" data-i18n="optTierCommunity">Community Submitted</option>
+          </select>
+
+          <select id="filter-role" class="filter-select" aria-label="Benchmark Role">
+            <option value="all" data-i18n="optRoleAll">全部基准类型</option>
+            <option value="benchmark 或挑战赛" data-i18n="optRoleBench">Benchmark 或挑战赛</option>
+            <option value="社区数据集" data-i18n="optRoleDataset">社区数据集</option>
+            <option value="方法与 benchmark" data-i18n="optRoleMethod">方法与 Benchmark</option>
+          </select>
+
+          <select id="filter-llm" class="filter-select" aria-label="LLM Evaluated">
+            <option value="all" data-i18n="optLlmAll">LLM & 非 LLM 全涵盖</option>
+            <option value="yes" data-i18n="optLlmYes">仅评测了 LLM</option>
+            <option value="no" data-i18n="optLlmNo">传统/影像/非 LLM</option>
+          </select>
+
+          <select id="filter-year" class="filter-select" aria-label="Year">
+            <option value="all" data-i18n="optYearAll">全部年份 (2022–2026)</option>
+            <option value="2026">2026</option>
+            <option value="2025">2025</option>
+            <option value="2024">2024</option>
+            <option value="2023">2023</option>
+            <option value="2022">2022</option>
+          </select>
+
+          <label class="filter-chip-check">
+            <input type="checkbox" id="filter-open" />
+            <span data-i18n="filterOpen">仅数据公开/已发布</span>
+          </label>
+
+          <button class="btn-link" id="btn-reset-filters" data-i18n="btnReset">重置筛选</button>
+          <span class="result-counter mono" id="result-counter">0 / 2,138</span>
+        </div>
+      </div>
+
+      <!-- High-Density Leaderboard Table -->
+      <div class="table-card">
+        <div class="table-scroll">
+          <table class="leaderboard-table" id="leaderboard-table">
+            <thead>
+              <tr>
+                <th class="col-cmp" title="Compare up to 3 benchmarks" data-i18n="thCompare">对比</th>
+                <th class="col-rank">#</th>
+                <th class="col-name" data-i18n="thBenchmark">Benchmark / 论文与来源</th>
+                <th class="col-cit sortable" data-sort="citations">
+                  <span data-i18n="thCitations">Citation 引用</span>
+                  <span class="sort-arrow"></span>
+                </th>
+                <th class="col-llm sortable" data-sort="llm">
+                  <span data-i18n="thLLM">LLM 审计分 (CV·DP·RS·EV·TR)</span>
+                  <span class="sort-arrow"></span>
+                </th>
+                <th class="col-human sortable" data-sort="human">
+                  <span data-i18n="thHuman">人工评分 Human</span>
+                  <span class="sort-arrow"></span>
+                </th>
+                <th class="col-total sortable" data-sort="total">
+                  <span data-i18n="thTotal">综合分 Total</span>
+                  <span class="sort-arrow"></span>
+                </th>
+                <th class="col-actions" data-i18n="thActions">操作</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboard-tbody">
+              <!-- populated by JS -->
+            </tbody>
+          </table>
+        </div>
+        <div class="table-footer">
+          <div class="page-size-wrap">
+            <span data-i18n="rowsPerPage">每页显示</span>
+            <select id="page-size" class="filter-select compact">
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+          </div>
+          <div class="pagination" id="pagination">
+            <!-- populated by JS -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: ANALYTICS & COVERAGE ==================== -->
+    <section id="view-analytics" class="view-section">
+      <div class="page-banner">
+        <h2 class="section-title" data-i18n="analyticsTitle">医学 AI 基准全景数据洞察 (2022.12–2026.10)</h2>
+        <p class="section-subtitle" data-i18n="analyticsSub">实时基于 2,138 篇最终纳入论文与 70 篇 v1.4/v1.5 深度审计结果生成，揭示基准激增趋势与薄弱审计环节。</p>
+      </div>
+
+      <div class="analytics-grid">
+        <div class="chart-card">
+          <div class="chart-head">
+            <h3 data-i18n="chartYearTitle">GPT-3.5 后医学 Benchmark 数量激增趋势</h3>
+            <span class="chart-tag mono">n = 2,138</span>
+          </div>
+          <div class="chart-body" id="chart-yearly"></div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-head">
+            <h3 data-i18n="chartCatTitle">9 大医学方向分布（点击可跳转筛选）</h3>
+            <span class="chart-tag mono">9 Directions</span>
+          </div>
+          <div class="chart-body" id="chart-categories"></div>
+        </div>
+
+        <div class="chart-card span-2">
+          <div class="chart-head">
+            <div>
+              <h3 data-i18n="chartScatterTitle">引用影响力 vs. LLM 审计严谨度四象限图</h3>
+              <p class="chart-sub" data-i18n="chartScatterSub">纵轴：LLM 审计得分 (0–100)；横轴：引用影响力 (log)；点击任意散点直接打开审计抽屉。</p>
+            </div>
+            <span class="chart-tag mono" id="scatter-count-tag">Audited Benchmarks</span>
+          </div>
+          <div class="chart-body" id="chart-scatter"></div>
+        </div>
+
+        <div class="chart-card span-2">
+          <div class="chart-head">
+            <div>
+              <h3 data-i18n="chartDimsTitle">v1.5 全量 21 维度达标热力分布（n = 70 深度审计样本）</h3>
+              <p class="chart-sub" data-i18n="chartDimsSub">绿色 = 2分(完整报告) · 琥珀 = 1分(部分) · 红色 = 0分(缺失) · 灰色 = NA(不适用)。可直观看出一致率 (RS5)、参照基线 (CV3) 与外部泛化 (EV2) 普遍薄弱。</p>
+            </div>
+            <div class="legend-inline">
+              <span><i class="swatch s2"></i>2</span>
+              <span><i class="swatch s1"></i>1</span>
+              <span><i class="swatch s0"></i>0</span>
+              <span><i class="swatch sna"></i>NA</span>
+            </div>
+          </div>
+          <div class="chart-body" id="chart-dimensions"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: AUDIT METHODOLOGY (v1.5) ==================== -->
+    <section id="view-methodology" class="view-section">
+      <div class="page-banner">
+        <h2 class="section-title" data-i18n="methodTitle">全模态医学基准审计框架 · v1.5 规范与评分透明说明</h2>
+        <p class="section-subtitle" data-i18n="methodSub">源自本仓库 audit/framework.md 与 scripts/audit_rules.py。所有审计仅基于论文正文及附录的客观事实记录，由规则程序确定性推导 0/1/2/NA，并自动核验原文引文。</p>
+      </div>
+
+      <div class="method-principles">
+        <div class="principle-card">
+          <div class="principle-num">01</div>
+          <h4 data-i18n="p1Title">事实先行，原文可溯</h4>
+          <p data-i18n="p1Desc">LLM 不直接拍脑袋打分，而是提取结构化客观事实（标注人数、是否独立、是否报告 κ/AC1、是否按患者划分等）及论文原文引文，再由规则引擎确定性计算 0/1/2/NA。</p>
+        </div>
+        <div class="principle-card">
+          <div class="principle-num">02</div>
+          <h4 data-i18n="p2Title">分维报告 vs. 透明调权</h4>
+          <p data-i18n="p2Desc">学术论文报告坚持 21 个维度独立呈现、不搞黑盒总分；Web 平台为方便筛选排序提供 Total Score，同时开放实时权重滑块让每位研究者按场景自定义优先级。</p>
+        </div>
+        <div class="principle-card">
+          <div class="principle-num">03</div>
+          <h4 data-i18n="p3Title">众包专家共治</h4>
+          <p data-i18n="p3Desc">论文报告本身无法完全替代一线使用体验。社区 Human Score 汇聚临床医生与医学 AI 研究者的真实使用评价，并与自动审计形成互补。</p>
+        </div>
+      </div>
+
+      <div class="rubric-grid" id="rubric-grid">
+        <!-- populated by JS -->
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: ADMIN MODERATION QUEUE ==================== -->
+    <section id="view-moderation" class="view-section">
+      <div class="page-banner">
+        <h2 class="section-title" data-i18n="modTitle">Benchmark 投稿审核队列 · Admin Moderation</h2>
+        <p class="section-subtitle" data-i18n="modSub">仅认证管理员 GitHub 账号可见。只有通过审核（Approved）的投稿才会进入公开排行榜，未过审条目已在数据库 RLS 层严格隔离。</p>
+      </div>
+      <div id="moderation-content">
+        <!-- populated by JS -->
+      </div>
+    </section>
+  </main>
+
+  <!-- Floating Comparison Dock -->
+  <div class="compare-dock hidden" id="compare-dock">
+    <div class="compare-dock-inner">
+      <div class="compare-dock-items" id="compare-dock-items"></div>
+      <div class="compare-dock-actions">
+        <button class="btn-link" id="btn-clear-compare" data-i18n="clearCompare">清空</button>
+        <button class="btn btn-primary" id="btn-open-compare">
+          <span data-i18n="openCompare">开始对比</span> (<span id="compare-count">0</span>)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slide-over Benchmark Detail & Rating Drawer -->
+  <div class="drawer-backdrop hidden" id="detail-backdrop">
+    <aside class="detail-drawer" id="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <div class="drawer-header">
+        <div class="drawer-header-meta" id="drawer-badges"></div>
+        <button class="icon-btn close-btn" id="btn-close-drawer" aria-label="Close">×</button>
+      </div>
+      <div class="drawer-body" id="drawer-body">
+        <!-- populated by JS -->
+      </div>
+    </aside>
+  </div>
+
+  <!-- Side-by-Side Comparison Modal -->
+  <div class="modal-backdrop hidden" id="compare-backdrop">
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="compare-modal-title">
+      <div class="modal-header">
+        <div>
+          <h2 id="compare-modal-title" data-i18n="compareTitle">多基准并排深度对比 (Side-by-Side)</h2>
+          <p class="modal-sub" data-i18n="compareSub">对比临床可信度、5 大审计维度、引用影响与社区评分，快速选出 2–3 个最佳评测集</p>
+        </div>
+        <button class="icon-btn close-btn" id="btn-close-compare" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body" id="compare-body">
+        <!-- populated by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Submit Benchmark Modal -->
+  <div class="modal-backdrop hidden" id="submit-backdrop">
+    <div class="modal modal-medium" role="dialog" aria-modal="true" aria-labelledby="submit-modal-title">
+      <div class="modal-header">
+        <div>
+          <h2 id="submit-modal-title" data-i18n="submitModalTitle">添加新的医学 Benchmark</h2>
+          <p class="modal-sub" data-i18n="submitModalSub">提交后立即展示于当前方向排行榜（带 Community Submitted 标识），并支持导出兼容本项目的审计 JSON。</p>
+        </div>
+        <button class="icon-btn close-btn" id="btn-close-submit" aria-label="Close">×</button>
+      </div>
+      <form class="modal-body" id="submit-form">
+        <div class="auth-gate-box hidden" id="submit-auth-gate"></div>
+
+        <div class="form-tabs">
+          <button type="button" class="form-tab active" data-step="1" data-i18n="submitStep1">1. 论文与基准信息</button>
+          <button type="button" class="form-tab" data-step="2" data-i18n="submitStep2">2. v1.5 快速自审清单（可选）</button>
+        </div>
+
+        <div class="form-step active" id="submit-step-1">
+          <div class="form-grid">
+            <div class="form-field span-2">
+              <label for="sub-doi" data-i18n="fDoi">DOI 或 arXiv ID / 链接（建议先点核验自动填表与查重）</label>
+              <div class="doi-verify-row">
+                <input id="sub-doi" name="doi" type="text" placeholder="例如：10.1038/s41746-026-03084-5 或 2503.10694" />
+                <button type="button" class="btn btn-secondary" id="btn-verify-doi" data-i18n="btnVerifyDoi">核验并自动填充</button>
+              </div>
+              <div class="verify-banner hidden" id="doi-verify-banner"></div>
+            </div>
+            <div class="form-field">
+              <label for="sub-name" data-i18n="fName">Benchmark 名称 *</label>
+              <input id="sub-name" name="name" type="text" required placeholder="例如：CardioReasoning-Bench" />
+            </div>
+            <div class="form-field">
+              <label for="sub-category" data-i18n="fCategory">所属医学方向 *</label>
+              <select id="sub-category" name="category" required>
+                <option value="临床诊疗">临床诊疗 · Clinical Care & Diagnosis</option>
+                <option value="医学知识">医学知识 · Medical Knowledge</option>
+                <option value="临床基因组与病理">临床基因组与病理 · Genomics & Pathology</option>
+                <option value="健康指标测量">健康指标测量 · Health Measurement</option>
+                <option value="医学证据">医学证据 · Medical Evidence</option>
+                <option value="公共卫生">公共卫生 · Public Health</option>
+                <option value="临床药理">临床药理 · Clinical Pharmacology</option>
+                <option value="疾病与治疗信息">疾病与治疗信息 · Disease & Treatment Info</option>
+                <option value="其他医学">其他医学 · Other Medicine</option>
+              </select>
+            </div>
+            <div class="form-field span-2">
+              <label for="sub-title" data-i18n="fTitle">论文完整标题 *</label>
+              <input id="sub-title" name="title" type="text" required placeholder="Paper title..." />
+            </div>
+            <div class="form-field">
+              <label for="sub-venue" data-i18n="fVenue">发表期刊 / 会议 / 预印本 *</label>
+              <input id="sub-venue" name="venue" type="text" required placeholder="e.g. NeurIPS 2026 / Nature Medicine / arXiv" />
+            </div>
+            <div class="form-field">
+              <label for="sub-year" data-i18n="fYear">发表年份</label>
+              <input id="sub-year" name="year" type="number" min="2020" max="2028" value="2026" />
+            </div>
+            <div class="form-field">
+              <label for="sub-repo" data-i18n="fRepo">数据集 / 代码仓库链接</label>
+              <input id="sub-repo" name="repo_url" type="url" placeholder="https://github.com/... or huggingface.co/..." />
+            </div>
+            <div class="form-field">
+              <label for="sub-role" data-i18n="fRole">基准类型</label>
+              <select id="sub-role" name="role">
+                <option value="benchmark 或挑战赛">Benchmark 或挑战赛</option>
+                <option value="社区数据集">社区数据集</option>
+                <option value="方法与 benchmark">方法与 Benchmark</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="sub-citations" data-i18n="fCitations">当前引用量（可选）</label>
+              <input id="sub-citations" name="citations" type="number" min="0" value="0" />
+            </div>
+            <div class="form-field span-2">
+              <label data-i18n="fModalities">涵盖模态（可多选）</label>
+              <div class="check-pills" id="sub-modalities">
+                <label><input type="checkbox" value="text" checked /><span>Text</span></label>
+                <label><input type="checkbox" value="tabular_ehr" /><span>EHR / Table</span></label>
+                <label><input type="checkbox" value="ct" /><span>CT</span></label>
+                <label><input type="checkbox" value="mri" /><span>MRI</span></label>
+                <label><input type="checkbox" value="xray" /><span>X-Ray</span></label>
+                <label><input type="checkbox" value="pathology" /><span>Pathology</span></label>
+                <label><input type="checkbox" value="ecg" /><span>ECG / Biosignal</span></label>
+                <label><input type="checkbox" value="surgical_video" /><span>Video</span></label>
+                <label><input type="checkbox" value="speech_audio" /><span>Audio</span></label>
+                <label><input type="checkbox" value="omics" /><span>Omics</span></label>
+              </div>
+            </div>
+            <div class="form-field span-2">
+              <label for="sub-task" data-i18n="fTask">核心临床评测任务描述 *</label>
+              <textarea id="sub-task" name="task" rows="2" required placeholder="简述测试输入、模型任务与标准答案来源..."></textarea>
+            </div>
+            <div class="form-field">
+              <label for="sub-author" data-i18n="fSubmitter">提交者署名（可选）</label>
+              <input id="sub-author" name="submitted_by" type="text" placeholder="例如：Dr. Zhang / Lab Name" />
+            </div>
+            <div class="form-field form-inline-toggles">
+              <label><input type="checkbox" id="sub-llm-eval" checked /> <span data-i18n="fLlmEval">已评测 LLM / VLM</span></label>
+              <label><input type="checkbox" id="sub-released" checked /> <span data-i18n="fReleased">测试集已公开可获取</span></label>
+            </div>
+          </div>
+          <div class="modal-footer-bar">
+            <button type="button" class="btn btn-secondary" id="btn-next-step" data-i18n="btnNextStep">下一步：填写自审清单（可选）→</button>
+            <button type="submit" class="btn btn-primary" data-i18n="btnSubmitNow">直接提交入库</button>
+          </div>
+        </div>
+
+        <div class="form-step" id="submit-step-2">
+          <div class="self-audit-preview">
+            <div>
+              <strong data-i18n="selfAuditPreviewLabel">自审预估分 (v1.5 简化核验)</strong>
+              <p class="small-muted" data-i18n="selfAuditPreviewHint">勾选已在论文中报告的审计项，正式上线后将由双 LLM 流水线复核原文引文。</p>
+            </div>
+            <div class="self-audit-score-pill mono" id="self-audit-preview-score">-- / 100</div>
+          </div>
+
+          <div class="self-audit-grid" id="self-audit-grid">
+            <label class="audit-check-item"><input type="checkbox" data-dim="CV2" /><div><strong>CV2 · 临床效度对照</strong><span>包含临床医生基线或真实临床结局验证</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="CV3" /><div><strong>CV3 · 参照基线 / 消融</strong><span>报告了随机基线或输入消融（防捷径）</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="DP1" checked /><div><strong>DP1 · 来源与时间可追溯</strong><span>写明了数据来源及采集时间或版本号</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="DP2" /><div><strong>DP2 · 选样规则与数量</strong><span>说明了纳排标准及筛选前后样本数</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="DP4" /><div><strong>DP4 · 伦理审批与隐私保护</strong><span>报告了 IRB/伦理审批及去标识化处理</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="RS1" /><div><strong>RS1 · 临床人员全量核验</strong><span>由执业临床医生编写或核验全部测试题</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="RS3" /><div><strong>RS3 · 独立多人标注</strong><span>测试题由 ≥2 名标注者独立盲标</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="RS5" /><div><strong>RS5 · 标注一致性统计</strong><span>报告了 κ / ICC / AC1 等一致性统计量</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="EV1" /><div><strong>EV1 · 按患者/中心防泄漏划分</strong><span>明确按患者或中心划分，防止数据泄漏</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="EV2" /><div><strong>EV2 · 独立外部验证</strong><span>在独立外部队列或中心上验证泛化性</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="TR1" checked /><div><strong>TR1 · 数据公开 / 注册获取</strong><span>测试数据公开可下载或经标准注册获取</span></div></label>
+            <label class="audit-check-item"><input type="checkbox" data-dim="TR2" /><div><strong>TR2 · 评测代码开源</strong><span>提供完整可复现的评测脚本或工具链</span></div></label>
+          </div>
+
+          <div class="modal-footer-bar">
+            <button type="button" class="btn btn-secondary" id="btn-prev-step" data-i18n="btnPrevStep">← 返回基本信息</button>
+            <div class="right-actions">
+              <button type="button" class="btn btn-secondary" id="btn-export-draft" data-i18n="btnExportDraft">导出 JSON</button>
+              <button type="submit" class="btn btn-primary" data-i18n="btnSubmitAudit">提交并加入排行榜</button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <strong>MedBench Atlas (Beta)</strong> · Powered by real corpus data from <code>medbench-audit</code> (2,138 papers · 2,122 benchmarks · Audit Protocol v1.5).
+      </div>
+      <div class="footer-right">
+        <a href="./DESIGN_PROPOSAL.md" target="_blank" rel="noopener">Design &amp; Template Proposal</a>
+        <span>·</span>
+        <span id="footer-snapshot">Snapshot: 2026-11-01</span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
