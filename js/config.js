@@ -10,5 +10,5 @@ export const APP_CONFIG = {
   SUPABASE_ANON_KEY: "sb_publishable_x4yp4EP40CIDaJPjE_f3fg_BAqGkJwB",
 
   // 2. Optional contact email sent in OpenAlex / Crossref polite-pool query parameter
-  POLITE_EMAIL: "maokang001@e.ntu.edu.sg",
+  POLITE_EMAIL: "",
 };
