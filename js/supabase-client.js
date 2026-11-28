@@ -39,13 +39,23 @@ export async function getSupabase() {
   return _client;
 }
 
-export async function signInWithGitHub() {
+export async function signInWithGitHub({ selectAccount = true, loginHint = "" } = {}) {
   const sb = await getSupabase();
   if (!sb) throw new Error("Supabase is not configured");
   const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  const queryParams = {};
+  if (selectAccount) {
+    queryParams.prompt = "select_account";
+  }
+  if (loginHint && loginHint.trim()) {
+    queryParams.login = loginHint.trim();
+  }
   const { error } = await sb.auth.signInWithOAuth({
     provider: "github",
-    options: { redirectTo },
+    options: {
+      redirectTo,
+      queryParams,
+    },
   });
   if (error) throw error;
 }
@@ -53,8 +63,22 @@ export async function signInWithGitHub() {
 export async function signOut() {
   const sb = await getSupabase();
   if (!sb) return;
-  const { error } = await sb.auth.signOut();
-  if (error) throw error;
+  try {
+    await sb.auth.signOut({ scope: "global" });
+  } catch {
+    try {
+      await sb.auth.signOut({ scope: "local" });
+    } catch { /* ignore */ }
+  } finally {
+    // Ensure no stale Supabase auth tokens remain in localStorage
+    try {
+      for (const k of Object.keys(window.localStorage)) {
+        if (k.startsWith("sb-") && k.includes("-auth-token")) {
+          window.localStorage.removeItem(k);
+        }
+      }
+    } catch { /* ignore */ }
+  }
 }
 
 export async function loadAuthProfile() {

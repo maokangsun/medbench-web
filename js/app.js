@@ -759,15 +759,25 @@ function renderAuthUI() {
       ${avatar}
       <span>@${esc(uname)}</span>
       ${state.auth.isAdmin ? `<span class="pill pill-emerald">ADMIN</span>` : ""}
+      <button type="button" class="btn-link" id="btn-github-switch" title="${isZh ? "切换到其他 GitHub 账号" : "Switch GitHub account"}" style="font-size:11.5px;padding:0 4px;">${t("btnSwitchAccount")}</button>
       <button type="button" class="btn-link" id="btn-github-logout" style="font-size:11.5px;padding:0 4px;">${t("btnLogout")}</button>
     </div>
   `;
+  document.getElementById("btn-github-switch")?.addEventListener("click", async () => {
+    try {
+      await signOut();
+      state.auth = { user: null, profile: null, isAdmin: false };
+      await signInWithGitHub({ selectAccount: true });
+    } catch (err) {
+      showToast(err.message || "Switch account failed");
+    }
+  });
   document.getElementById("btn-github-logout")?.addEventListener("click", async () => {
     await signOut();
     state.auth = { user: null, profile: null, isAdmin: false };
     await refreshSupabaseData();
     renderAll();
-    showToast(isZh ? "已退出登录" : "Signed out");
+    showToast(isZh ? "已退出当前站点登录（下次点击登录可选择其他 GitHub 账号）" : "Signed out (you can pick another GitHub account on next sign-in)");
   });
 }
 
