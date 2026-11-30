@@ -20,7 +20,6 @@ from urllib.parse import urlparse
 WEB_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(WEB_DIR, "data")
 STATE_PATH = os.path.join(DATA_DIR, "community_state.json")
-SEED_PATH = os.path.join(DATA_DIR, "seed_community.json")
 STATE_LOCK = threading.Lock()
 
 
@@ -35,11 +34,6 @@ def load_state():
                 return data
         except Exception:
             pass
-    if os.path.exists(SEED_PATH):
-        with open(SEED_PATH, encoding="utf-8") as fp:
-            seed = json.load(fp)
-        save_state(seed)
-        return seed
     return {"reviews": {}, "submitted": []}
 
 
@@ -121,7 +115,6 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 "overall": round(20.0 * (cl + tr + us + di) / 4.0, 1),
                 "comment": str(payload.get("comment") or "").strip()[:600],
                 "created_at": dt.date.today().isoformat(),
-                "is_demo": False,
             }
             with STATE_LOCK:
                 state = load_state()
@@ -136,6 +129,10 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             if not name or not title:
                 self._send_json(400, {"ok": False, "error": "Benchmark name and paper title are required"})
                 return
+            repo_url = str(payload.get("repo_url") or "").strip()[:240]
+            if repo_url and not re.match(r"https?://", repo_url, re.I):
+                self._send_json(400, {"ok": False, "error": "repo_url must be an http(s) link"})
+                return
             year = int(payload.get("year") or 2026)
             bibkey = slugify_bibkey(name, year)
             citations = max(0, int(payload.get("citations") or 0))
@@ -149,7 +146,7 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 "first_posted": dt.date.today().isoformat(),
                 "venue": str(payload.get("venue") or "Community Submission").strip()[:120],
                 "doi": str(payload.get("doi") or "").strip()[:160],
-                "repo_url": str(payload.get("repo_url") or "").strip()[:240],
+                "repo_url": repo_url,
                 "category": str(payload.get("category") or "临床诊疗").strip(),
                 "role": str(payload.get("role") or "benchmark 或挑战赛").strip(),
                 "tier": str(payload.get("tier") or "community_submitted").strip(),
@@ -163,12 +160,13 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 "cit_known": citations > 0,
                 "cpm": round(citations / 1.0, 2),
                 "citation_score": float(payload.get("citation_score") or 0.0),
-                "audit_status": "self_audited" if payload.get("llm_score") is not None else "community_pending",
-                "llm_score": payload.get("llm_score"),
-                "domain_scores": payload.get("domain_scores"),
-                "n_scored_dims": int(payload.get("n_scored_dims") or 0),
+                # Audit scores are never accepted from a submitter
+                "audit_status": "self_audited" if payload.get("self_audit_dimensions") else "community_pending",
+                "llm_score": None,
+                "domain_scores": None,
+                "n_scored_dims": 0,
                 "modalities": payload.get("modalities") or ["text"],
-                "highlights": payload.get("highlights") or [],
+                "highlights": [],
                 "submitted_by": str(payload.get("submitted_by") or "Community Contributor").strip()[:80],
                 "submitted_at": dt.date.today().isoformat(),
                 "self_audit_dimensions": payload.get("self_audit_dimensions") or {},

@@ -7,13 +7,11 @@ Outputs (strictly inside web/data/):
   - web/data/catalog.json         : All 2,138 medical AI benchmark papers + citations + audit summaries
   - web/data/audits.json          : Full 21-dimension v1.4/v1.5 audit facts, scores & verbatim quotes (70 papers)
                                     + v0.8 pilot audit records (10 papers)
-  - web/data/seed_community.json  : Clearly-marked beta demo community reviews across all 9 directions
 """
 
 import csv
 import datetime as dt
 import glob
-import hashlib
 import json
 import math
 import os
@@ -254,116 +252,6 @@ def load_audits():
     return audits
 
 
-def build_seed_community(catalog, audits):
-    """
-    Create realistic, clearly-labeled beta demo community ratings (is_demo=True)
-    across all 9 medical directions so every direction's Human Score, Total Score,
-    and Top Recommendations can be explored immediately out of the box.
-    """
-    reviews_by_bib = {}
-    by_cat = {}
-    for item in catalog:
-        by_cat.setdefault(item["category"], []).append(item)
-
-    reviewers = [
-        ("Dr. Lin Chen", "Clinician", "Attending Physician · Internal Medicine"),
-        ("Prof. Sarah Miller", "Medical AI Researcher", "Biomedical Informatics"),
-        ("Dr. Kenji Sato", "Clinician", "Radiologist · Academic Medical Center"),
-        ("Alex Rivera", "AI Engineer", "Clinical NLP & Evaluation"),
-        ("Dr. Wei Zhang", "Clinician", "Pathology & Diagnostics"),
-        ("Maya Patel", "Medical AI Researcher", "Health ML Safety"),
-        ("Dr. Hannah Brooks", "Clinician", "Emergency Medicine"),
-        ("Jun Li", "AI Engineer", "Multimodal Medical VLM"),
-    ]
-
-    comment_templates = {
-        "high_audit": [
-            "Strong clinician verification protocol and transparent selection criteria; one of our go-to benchmarks in this direction.",
-            "Well-documented reference standard with clear leakage prevention. Solid choice for reproducible model comparisons.",
-            "High methodological rigor compared to peers—explicitly states annotator credentials and evaluation splits.",
-        ],
-        "high_cit": [
-            "Widely adopted baseline across recent medical AI papers; great for comparability, though watch for potential saturation.",
-            "Essential community anchor benchmark—easy to compare against frontier models, works best paired with a newer clinical audit set.",
-            "Very broad community adoption and clear task framing; useful standard reference in evaluation suites.",
-        ],
-        "balanced": [
-            "Practical clinical framing and clean task specification; additional multi-center external validation would strengthen it further.",
-            "Good balance of clinical relevance and reproducible evaluation setup for this sub-domain.",
-            "Useful benchmark with clear data provenance; straightforward to integrate into evaluation harnesses.",
-        ],
-    }
-
-    selected_bibs = set()
-    # Select top audited + top cited in EVERY category (so all 9 directions are richly populated)
-    for cat, items in by_cat.items():
-        audited_items = sorted([x for x in items if x["llm_score"] is not None], key=lambda x: (x["llm_score"], x["citations"]), reverse=True)
-        cited_items = sorted(items, key=lambda x: x["citations"], reverse=True)
-        for x in audited_items[:4]:
-            selected_bibs.add(x["bibkey"])
-        for x in cited_items[:3]:
-            selected_bibs.add(x["bibkey"])
-
-    # Also ensure top 15 overall cited benchmarks get demo reviews
-    for x in sorted(catalog, key=lambda x: x["citations"], reverse=True)[:15]:
-        selected_bibs.add(x["bibkey"])
-
-    by_bib = {x["bibkey"]: x for x in catalog}
-    for bib in sorted(selected_bibs):
-        item = by_bib[bib]
-        h = int(hashlib.md5(bib.encode("utf-8")).hexdigest()[:8], 16)
-        n_reviews = 2 + (h % 4)  # 2 to 5 demo reviews
-        llm = item["llm_score"]
-        cit = item["citations"]
-        # Deterministic realistic scores grounded gently in real audit / openness / citation signals
-        base = 3.55
-        if llm is not None:
-            base = 2.6 + (llm / 100.0) * 2.35
-        elif cit >= 500:
-            base = 4.25
-        elif cit >= 100:
-            base = 3.95
-        elif cit >= 20:
-            base = 3.70
-        if item.get("items_released"):
-            base += 0.15
-
-        item_reviews = []
-        for i in range(n_reviews):
-            rh = int(hashlib.md5(f"{bib}:{i}".encode("utf-8")).hexdigest()[:8], 16)
-            name, role, affil = reviewers[(rh + i) % len(reviewers)]
-            def jitter(shift):
-                raw = base + (((rh >> shift) % 11) - 5) * 0.12
-                return round(max(1.5, min(5.0, raw)) * 2) / 2  # half-star increments
-
-            clinical = jitter(0)
-            trust = jitter(4)
-            usability = jitter(8)
-            discrimination = jitter(12)
-            kind = "high_audit" if (llm is not None and llm >= 60) else ("high_cit" if cit >= 150 else "balanced")
-            comment = comment_templates[kind][(rh >> 16) % len(comment_templates[kind])]
-            days_ago = 3 + (rh % 45)
-            created = (dt.date(2026, 11, 25) - dt.timedelta(days=days_ago)).isoformat()
-            item_reviews.append({
-                "id": f"seed-{bib}-{i+1}",
-                "reviewer": name,
-                "role": role,
-                "affiliation": affil,
-                "scores": {
-                    "clinical": clinical,
-                    "trust": trust,
-                    "usability": usability,
-                    "discrimination": discrimination,
-                },
-                "overall": round(20.0 * (clinical + trust + usability + discrimination) / 4.0, 1),
-                "comment": comment,
-                "created_at": created,
-                "is_demo": True,
-            })
-        reviews_by_bib[bib] = item_reviews
-    return reviews_by_bib
-
-
 def main():
     oa, s2 = load_citation_caches()
     audits = load_audits()
@@ -518,18 +406,13 @@ def main():
         "dim_distribution": dim_dist,
     }
 
-    seed_community = build_seed_community(catalog, audits)
-
     with open(os.path.join(OUT_DIR, "catalog.json"), "w", encoding="utf-8") as fp:
         json.dump({"meta": summary, "items": catalog}, fp, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(OUT_DIR, "audits.json"), "w", encoding="utf-8") as fp:
         json.dump(audits, fp, ensure_ascii=False, separators=(",", ":"))
-    with open(os.path.join(OUT_DIR, "seed_community.json"), "w", encoding="utf-8") as fp:
-        json.dump({"reviews": seed_community, "submitted": []}, fp, ensure_ascii=False, indent=2)
 
     print(f"Built web/data/catalog.json ({len(catalog)} benchmarks, {summary['audited_v15_count']} v1.4/1.5 audited, {summary['audited_pilot_count']} pilot v0.8)")
     print(f"Built web/data/audits.json ({len(audits)} detailed audit records)")
-    print(f"Built web/data/seed_community.json ({len(seed_community)} seeded benchmarks, {sum(len(v) for v in seed_community.values())} demo reviews)")
 
 
 if __name__ == "__main__":

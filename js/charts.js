@@ -10,7 +10,7 @@ function esc(s) {
     .replace(/"/g, "&quot;");
 }
 
-const COMPARE_COLORS = ["#0d7a72", "#4f46e5", "#d97706"];
+const COMPARE_COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-3)"];
 
 /**
  * 5-Axis Pentagon Radar Chart (CV, DP, RS, EV, TR)
@@ -43,7 +43,7 @@ export function renderRadarSVG(seriesList, size = 220, lang = "zh") {
     const anchor = Math.abs(a.cos) < 0.2 ? "middle" : (a.cos > 0 ? "start" : "end");
     return `
       <line x1="${cx}" y1="${cy}" x2="${x2}" y2="${y2}" stroke="var(--border)" stroke-width="1" />
-      <text x="${lx}" y="${ly}" text-anchor="${anchor}" dominant-baseline="middle" fill="var(--ink-secondary)" font-size="10.5" font-weight="700" font-family="var(--font-mono)">${a.code}</text>
+      <text x="${lx}" y="${ly}" text-anchor="${anchor}" dominant-baseline="middle" fill="var(--ink-secondary)" font-size="10.5" font-weight="700" font-family="var(--font-num)">${a.code}</text>
     `;
   }).join("");
 
@@ -90,32 +90,26 @@ export function renderYearlyTrendSVG(byYear) {
     const v = Math.round(maxVal * f);
     return `
       <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="${f === 0 ? "" : "3 3"}" />
-      <text x="${padL - 8}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" fill="var(--ink-muted)" font-size="10.5" font-family="var(--font-mono)">${v}</text>
+      <text x="${padL - 8}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" fill="var(--ink-muted)" font-size="10.5" font-family="var(--font-num)">${v}</text>
     `;
   }).join("");
 
-  const pts = [];
   const bars = years.map((yr, i) => {
     const v = vals[i];
     const h = (v / maxVal) * plotH;
     const x = padL + i * step + (step - barW) / 2;
     const y = padT + plotH - h;
     const cx = x + barW / 2;
-    pts.push(`${cx.toFixed(1)},${y.toFixed(1)}`);
-    const isLatest = i === years.length - 1;
     return `
-      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="6"
-            fill="${isLatest ? "var(--accent)" : "color-mix(in srgb, var(--accent) 55%, var(--bg-subtle))"}" />
-      <text x="${cx.toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="middle" fill="var(--ink-primary)" font-size="11.5" font-weight="700" font-family="var(--font-mono)">${v}</text>
-      <text x="${cx.toFixed(1)}" y="${H - 12}" text-anchor="middle" fill="var(--ink-secondary)" font-size="11.5" font-weight="600" font-family="var(--font-mono)">${esc(yr)}</text>
+      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="1"
+            fill="var(--series-1)" />
+      <text x="${cx.toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="middle" fill="var(--ink-primary)" font-size="11.5" font-weight="700" font-family="var(--font-num)">${v}</text>
+      <text x="${cx.toFixed(1)}" y="${H - 12}" text-anchor="middle" fill="var(--ink-secondary)" font-size="11.5" font-weight="600" font-family="var(--font-num)">${esc(yr)}</text>
     `;
   }).join("");
 
-  const trend = pts.length > 1
-    ? `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--indigo)" stroke-width="2" stroke-dasharray="4 3" opacity="0.8" />`
-    : "";
 
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:240px;display:block;">${gridLines}${bars}${trend}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:240px;display:block;">${gridLines}${bars}</svg>`;
 }
 
 /**
@@ -137,8 +131,8 @@ export function renderCategoryBarsHTML(byCategory, lang = "zh") {
           <button type="button" class="cat-bar-btn" data-jump-cat="${esc(d.key)}"
                   style="display:grid;grid-template-columns:126px 1fr 48px;gap:10px;align-items:center;border:none;background:none;padding:3px 4px;border-radius:6px;cursor:pointer;text-align:left;color:var(--ink-primary);">
             <span style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(label)}</span>
-            <span style="height:12px;background:var(--bg-subtle);border-radius:999px;overflow:hidden;display:block;">
-              <span style="display:block;height:100%;width:${pct.toFixed(1)}%;background:linear-gradient(90deg,var(--accent),#0284c7);border-radius:999px;"></span>
+            <span style="height:10px;background:var(--bg-subtle);overflow:hidden;display:block;">
+              <span style="display:block;height:100%;width:${pct.toFixed(1)}%;background:var(--accent);"></span>
             </span>
             <span class="mono" style="font-size:12px;font-weight:700;text-align:right;color:var(--ink-secondary);">${d.count}</span>
           </button>
@@ -162,26 +156,26 @@ export function renderQuadrantScatterSVG(items, lang = "zh") {
   const midY = padT + plotH * 0.5;
 
   const qLabels = lang === "zh"
-    ? ["💎 高严谨·潜力宝藏", "🏆 高引用·高严谨标杆", "🧪 早期 / 待完善", "🔥 高引用·审计偏弱"]
-    : ["💎 Hidden Rigorous Gems", "🏆 High-Impact Gold Standards", "🧪 Emerging / Early", "🔥 High-Cited, Low Rigor"];
+    ? ["审计分高 · 引用少", "审计分高 · 引用多", "审计分低 · 引用少", "审计分低 · 引用多"]
+    : ["High audit · few citations", "High audit · many citations", "Low audit · few citations", "Low audit · many citations"];
 
   const grid = `
     <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="var(--bg-subtle)" rx="8" />
     <line x1="${midX}" y1="${padT}" x2="${midX}" y2="${padT + plotH}" stroke="var(--border-strong)" stroke-dasharray="4 4" />
     <line x1="${padL}" y1="${midY}" x2="${padL + plotW}" y2="${midY}" stroke="var(--border-strong)" stroke-dasharray="4 4" />
-    <text x="${padL + 10}" y="${padT + 16}" font-size="11" font-weight="600" fill="var(--accent)">${qLabels[0]}</text>
-    <text x="${padL + plotW - 10}" y="${padT + 16}" text-anchor="end" font-size="11" font-weight="600" fill="var(--emerald)">${qLabels[1]}</text>
+    <text x="${padL + 10}" y="${padT + 16}" font-size="11" fill="var(--ink-muted)">${qLabels[0]}</text>
+    <text x="${padL + plotW - 10}" y="${padT + 16}" text-anchor="end" font-size="11" fill="var(--ink-muted)">${qLabels[1]}</text>
     <text x="${padL + 10}" y="${padT + plotH - 8}" font-size="11" fill="var(--ink-muted)">${qLabels[2]}</text>
-    <text x="${padL + plotW - 10}" y="${padT + plotH - 8}" text-anchor="end" font-size="11" fill="var(--amber)">${qLabels[3]}</text>
+    <text x="${padL + plotW - 10}" y="${padT + plotH - 8}" text-anchor="end" font-size="11" fill="var(--ink-muted)">${qLabels[3]}</text>
     ${[0, 25, 50, 75, 100].map(v => {
       const y = padT + plotH * (1 - v / 100);
-      return `<text x="${padL - 8}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" font-size="10.5" font-family="var(--font-mono)" fill="var(--ink-muted)">${v}</text>`;
+      return `<text x="${padL - 8}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" font-size="10.5" font-family="var(--font-num)" fill="var(--ink-muted)">${v}</text>`;
     }).join("")}
     ${[0, 25, 50, 75, 100].map(v => {
       const x = padL + plotW * (v / 100);
-      return `<text x="${x.toFixed(1)}" y="${H - 20}" text-anchor="middle" font-size="10.5" font-family="var(--font-mono)" fill="var(--ink-muted)">${v}</text>`;
+      return `<text x="${x.toFixed(1)}" y="${H - 20}" text-anchor="middle" font-size="10.5" font-family="var(--font-num)" fill="var(--ink-muted)">${v}</text>`;
     }).join("")}
-    <text x="${padL + plotW / 2}" y="${H - 4}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--ink-secondary)">${lang === "zh" ? "引用影响力指数 Citation Impact (0–100, log)" : "Citation Impact Index (0–100, log)"}</text>
+    <text x="${padL + plotW / 2}" y="${H - 4}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--ink-secondary)">${lang === "zh" ? "引用影响力指数（0–100，对数）" : "Citation Impact Index (0–100, log)"}</text>
     <text x="14" y="${padT + plotH / 2}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--ink-secondary)" transform="rotate(-90 14 ${padT + plotH / 2})">${lang === "zh" ? "LLM 审计分 (0–100)" : "LLM Audit Score (0–100)"}</text>
   `;
 
@@ -213,8 +207,7 @@ export function renderQuadrantScatterSVG(items, lang = "zh") {
   const dots = audited.map(item => {
     const cx = padL + (Math.max(0, Math.min(100, item.citation_score || 0)) / 100) * plotW;
     const cy = padT + (1 - Math.max(0, Math.min(100, item.llm_score)) / 100) * plotH;
-    const isTop = item.llm_score >= 60;
-    const color = item.audit_status === "pilot_v0.8" ? "var(--indigo)" : (isTop ? "var(--accent)" : "var(--amber)");
+    const color = item.audit_status === "pilot_v0.8" ? "var(--series-2)" : "var(--series-1)";
     const r = item.citations >= 100 ? 6.5 : 5;
     const showLabel = labelEligible.has(item.bibkey);
     const alignRight = cx > W - 155;
@@ -228,7 +221,7 @@ export function renderQuadrantScatterSVG(items, lang = "zh") {
     `;
   }).join("");
 
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:320px;display:block;">${grid}${dots}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:440px;display:block;">${grid}${dots}</svg>`;
 }
 
 /**
@@ -253,9 +246,9 @@ export function renderDimensionHealthHTML(dimDist, lang = "zh") {
               <span style="color:var(--ink-secondary);margin-left:4px;">${esc(lang === "zh" ? d.zh : d.en)}</span>
             </div>
             <div style="display:flex;height:12px;border-radius:4px;overflow:hidden;background:var(--bg-subtle);" title="2: ${c2} | 1: ${c1} | 0: ${c0} | NA: ${cna}">
-              <span style="width:${(100 * c2 / total).toFixed(1)}%;background:var(--emerald);"></span>
-              <span style="width:${(100 * c1 / total).toFixed(1)}%;background:var(--amber);"></span>
-              <span style="width:${(100 * c0 / total).toFixed(1)}%;background:var(--rose);"></span>
+              <span style="width:${(100 * c2 / total).toFixed(1)}%;background:var(--level-2);"></span>
+              <span style="width:${(100 * c1 / total).toFixed(1)}%;background:var(--level-1);"></span>
+              <span style="width:${(100 * c0 / total).toFixed(1)}%;background:var(--level-0);"></span>
               <span style="width:${(100 * cna / total).toFixed(1)}%;background:var(--slate-na);"></span>
             </div>
             <span class="mono" style="font-size:11px;color:var(--ink-muted);text-align:right;" title="Score=2 rate among applicable papers">${passRate}%</span>

@@ -24,7 +24,7 @@
 python3 web/scripts/build_dataset.py
 ```
 
-该脚本**只读** `../data/`，自动重新生成 `web/data/catalog.json`、`web/data/audits.json` 与 `web/data/seed_community.json`。
+该脚本**只读** `../data/`，自动重新生成 `web/data/catalog.json` 与 `web/data/audits.json`。
 
 ## 文件结构
 
@@ -53,6 +53,5 @@ web/
 │   └── build_dataset.py      # 上游真实数据只读编译脚本
 └── data/
     ├── catalog.json          # 2,138 篇真实医学基准目录 + 引用数 + 审计摘要
-    ├── audits.json           # 80 篇详细审计记录（70 篇 v1.4/1.5 + 10 篇 Pilot v0.8）
-    └── seed_community.json   # 清晰标注的 Beta 演示社区评分
+    └── audits.json           # 80 篇详细审计记录（70 篇 v1.4/1.5 + 10 篇 Pilot v0.8）
 ```

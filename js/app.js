@@ -48,7 +48,7 @@ const state = {
     doiMeta: {},
     duplicate: null,
   },
-  includeDemoReviews: true,
+  cloudReadError: "",    // set when Supabase reads fail, so the page never shows missing data as "0"
   recAuditedOnly: true,
   weights: { llm: 45, human: 35, cit: 20 },
   activePreset: "balanced",
@@ -102,6 +102,16 @@ function formatInt(n) {
   return Number(n || 0).toLocaleString("en-US");
 }
 
+// Only http(s) links are rendered, so user-supplied javascript:/data: URLs never become clickable.
+function safeHttpUrl(raw) {
+  try {
+    const u = new URL(String(raw || "").trim());
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : "";
+  } catch {
+    return "";
+  }
+}
+
 function doiToUrl(doi) {
   if (!doi) return "";
   if (doi.startsWith("http://") || doi.startsWith("https://")) return doi;
@@ -112,19 +122,35 @@ function doiToUrl(doi) {
 }
 
 function tierBadgeHTML(tier) {
-  if (tier === "peer_reviewed") return `<span class="pill pill-teal">Peer-Reviewed</span>`;
-  if (tier === "high_cited_preprint") return `<span class="pill pill-amber">High-Cited Preprint</span>`;
-  if (tier === "published_other_high_cited") return `<span class="pill pill-amber">High-Cited Other</span>`;
-  if (tier === "community_submitted") return `<span class="pill pill-indigo">Community Submitted</span>`;
-  return `<span class="pill">${esc(tier)}</span>`;
+  return `<span class="pill">${esc(tierLabel(tier))}</span>`;
+}
+
+function tierLabel(tier) {
+  const labels = {
+    peer_reviewed: ["同行评审", "Peer-reviewed"],
+    high_cited_preprint: ["高引预印本", "High-cited preprint"],
+    published_other_high_cited: ["其他高引发表", "Other high-cited"],
+    community_submitted: ["社区投稿", "Community submission"],
+  }[tier];
+  return labels ? labels[state.lang === "zh" ? 0 : 1] : tier;
+}
+
+// Many venue names already end with the year ("ICML 2025"), so do not print it twice.
+function venueYear(item, maxLen = 200) {
+  const v = item.venue || "";
+  const short = v.length > maxLen ? v.slice(0, maxLen) + "…" : v;
+  if (!short) return String(item.year || "—");
+  return item.year && !v.includes(String(item.year)) ? `${short} ${item.year}` : short;
 }
 
 function auditBadgeHTML(status) {
-  if (status === "v1.5") return `<span class="pill pill-emerald">Audit v1.5</span>`;
-  if (status === "v1.4") return `<span class="pill pill-emerald">Audit v1.4</span>`;
-  if (status === "pilot_v0.8") return `<span class="pill pill-indigo">Pilot v0.8</span>`;
-  if (status === "self_audited") return `<span class="pill pill-indigo">Self-Audited</span>`;
-  return `<span class="pill">Catalog Screened</span>`;
+  const isZh = state.lang === "zh";
+  if (status === "v1.5") return `<span class="pill pill-teal">${isZh ? "v1.5 审计" : "Audit v1.5"}</span>`;
+  if (status === "v1.4") return `<span class="pill pill-teal">${isZh ? "v1.4 审计" : "Audit v1.4"}</span>`;
+  if (status === "pilot_v0.8") return `<span class="pill pill-indigo">${isZh ? "v0.8 试点" : "Pilot v0.8"}</span>`;
+  if (status === "self_audited") return `<span class="pill">${isZh ? "投稿者自评" : "Self-reported"}</span>`;
+  if (status === "community_pending") return `<span class="pill">${isZh ? "未审计" : "Not audited"}</span>`;
+  return `<span class="pill">${isZh ? "仅筛选" : "Screened"}</span>`;
 }
 
 function domainClass(val) {
@@ -142,36 +168,26 @@ function scorePillClass(val) {
 }
 
 // ==================== Data Loading & Persistence ====================
-async function loadSeedCommunity() {
-  try {
-    const sRes = await fetch("./data/seed_community.json");
-    if (sRes.ok) return await sRes.json();
-  } catch { /* ignore */ }
-  return { reviews: {}, submitted: [] };
-}
-
-function mergeReviewsMap(baseMap, overlayMap) {
-  const out = {};
-  for (const [k, list] of Object.entries(baseMap || {})) {
-    out[k] = [...list];
-  }
-  for (const [k, list] of Object.entries(overlayMap || {})) {
-    out[k] = [...list, ...(out[k] || [])];
-  }
-  return out;
-}
-
 async function refreshSupabaseData() {
-  const [authInfo, cloudReviews, subs, seed] = await Promise.all([
+  const [authRes, reviewsRes, subsRes] = await Promise.allSettled([
     loadAuthProfile(),
-    fetchAllReviews().catch(() => ({})),
-    fetchSubmissions(state.meta?.max_citations || 7472, state.meta?.max_cpm || 50).catch(() => []),
-    loadSeedCommunity(),
+    fetchAllReviews(),
+    fetchSubmissions(state.meta?.max_citations || 7472, state.meta?.max_cpm || 50),
   ]);
-  state.auth = authInfo;
-  state.reviewsByBib = mergeReviewsMap(seed.reviews, cloudReviews);
-  state.allSubmissions = subs;
-  state.submittedItems = subs.filter(s => s.status === "approved");
+  const errors = [];
+  if (authRes.status === "fulfilled") state.auth = authRes.value;
+  else errors.push(authRes.reason);
+  // On failure keep whatever was loaded before instead of blanking it.
+  if (reviewsRes.status === "fulfilled") state.reviewsByBib = reviewsRes.value;
+  else errors.push(reviewsRes.reason);
+  if (subsRes.status === "fulfilled") {
+    state.allSubmissions = subsRes.value;
+    state.submittedItems = subsRes.value.filter(s => s.status === "approved");
+  } else {
+    errors.push(subsRes.reason);
+  }
+  for (const err of errors) console.error("Supabase read failed:", err);
+  state.cloudReadError = errors.map(e => e?.message || String(e)).join(" | ");
 }
 
 async function initData() {
@@ -215,7 +231,7 @@ async function initData() {
           if (apiData && apiData.ok) {
             state.backendMode = "api";
             state.reviewsByBib = apiData.reviews || {};
-            state.submittedItems = apiData.submitted || [];
+            state.submittedItems = (apiData.submitted || []).map(withoutSelfReportedScores);
           }
         }
       } catch {
@@ -224,26 +240,54 @@ async function initData() {
     }
 
     if (state.backendMode !== "api") {
-      const seed = await loadSeedCommunity();
       const savedRaw = localStorage.getItem(LOCAL_STORAGE_KEY);
       const saved = savedRaw ? JSON.parse(savedRaw) : { reviews: {}, submitted: [] };
-      state.reviewsByBib = mergeReviewsMap(seed.reviews, saved.reviews);
-      state.submittedItems = [...(saved.submitted || []), ...(seed.submitted || [])];
+      state.reviewsByBib = saved.reviews || {};
+      state.submittedItems = (saved.submitted || []).map(withoutSelfReportedScores);
     }
   }
+}
 
+// Community items saved by older versions carried the submitter's self-score as llm_score.
+function withoutSelfReportedScores(item) {
+  const hasSelf = Object.keys(item.self_audit_dimensions || {}).length > 0;
+  return {
+    ...item,
+    audit_status: hasSelf ? "self_audited" : "community_pending",
+    llm_score: null,
+    domain_scores: null,
+    n_scored_dims: 0,
+    highlights: [],
+  };
+}
+
+function renderStoragePill() {
   const pill = document.getElementById("storage-pill");
-  if (pill) {
-    pill.textContent = state.backendMode === "supabase"
-      ? "Cloud Persistence (Supabase)"
-      : state.backendMode === "api"
-      ? "Live Persistence (server.py)"
-      : "Static Mode (localStorage)";
-  }
-  const snap = document.getElementById("footer-snapshot");
-  if (snap && state.meta?.snapshot_date) {
-    snap.textContent = `Snapshot: ${state.meta.snapshot_date}`;
-  }
+  if (!pill) return;
+  const failed = state.backendMode === "supabase" && Boolean(state.cloudReadError);
+  const isZh = state.lang === "zh";
+  pill.classList.toggle("is-error", failed);
+  pill.title = failed ? state.cloudReadError : "";
+  pill.classList.toggle("hidden", state.backendMode === "supabase" && !failed);
+  pill.textContent = failed
+    ? (isZh ? "云端数据读取失败" : "Cloud data unavailable")
+    : state.backendMode === "supabase"
+    ? "Cloud Persistence (Supabase)"
+    : state.backendMode === "api"
+    ? "Live Persistence (server.py)"
+    : "Static Mode (localStorage)";
+}
+
+function renderFooterStats() {
+  const host = document.getElementById("footer-stats");
+  if (!host || !state.meta) return;
+  const isZh = state.lang === "zh";
+  const m = state.meta;
+  host.innerHTML = [
+    [m.total_papers, isZh ? "论文" : "papers"],
+    [m.distinct_benchmarks, isZh ? "基准" : "benchmarks"],
+    [(m.audited_v15_count || 0) + (m.audited_pilot_count || 0), isZh ? "已审计" : "audited"],
+  ].map(([n, label]) => `<div><dt>${label}</dt><dd>${formatInt(n)}</dd></div>`).join("");
 }
 
 function saveLocalFallback(newReviewBib, newReview, newSubmission) {
@@ -263,7 +307,7 @@ function getAllItemsEnriched() {
   const normW = normalizeWeights(state.weights);
   const all = [...state.submittedItems, ...state.baseItems];
   return all.map(item => {
-    const human = computeHumanStats(state.reviewsByBib[item.bibkey], state.includeDemoReviews);
+    const human = computeHumanStats(state.reviewsByBib[item.bibkey]);
     const { total, coverage } = computeTotalScore(item, human, normW);
     return {
       ...item,
@@ -351,18 +395,18 @@ function renderKPIs(allEnriched) {
     </div>
     <div class="kpi-box">
       <div class="kpi-label">${isZh ? "已完成 LLM 证据审计" : "LLM Audited Records"}</div>
-      <div class="kpi-value" style="color:var(--accent)">${formatInt(auditedCount)}</div>
-      <div class="kpi-meta">${v15Count} v1.4/1.5 (21${isZh ? "维原文引证" : " dims"}) + ${auditedCount - v15Count} Pilot/${isZh ? "自审" : "Self"}</div>
+      <div class="kpi-value">${formatInt(auditedCount)}</div>
+      <div class="kpi-meta">${v15Count} v1.4/1.5 + ${auditedCount - v15Count} ${isZh ? "试点" : "pilot"}</div>
     </div>
     <div class="kpi-box">
-      <div class="kpi-label">${isZh ? "真实引用覆盖率" : "Citation Coverage"}</div>
+      <div class="kpi-label">${isZh ? "有引用数据" : "Citation Coverage"}</div>
       <div class="kpi-value">${formatInt(state.meta?.citations_matched || 0)}</div>
       <div class="kpi-meta">OpenAlex + Semantic Scholar</div>
     </div>
     <div class="kpi-box">
-      <div class="kpi-label">${isZh ? "社区 / 临床人工评分" : "Community Ratings"}</div>
-      <div class="kpi-value" style="color:var(--indigo)">${formatInt(totalReviews)}</div>
-      <div class="kpi-meta">${isZh ? `覆盖 ${ratedBenchmarks} 个基准 · 随时参与打分` : `Across ${ratedBenchmarks} benchmarks · Open`}</div>
+      <div class="kpi-label">${isZh ? "人工评分" : "Community Ratings"}</div>
+      <div class="kpi-value">${state.cloudReadError ? "—" : formatInt(totalReviews)}</div>
+      <div class="kpi-meta">${state.cloudReadError ? (isZh ? "云端评分读取失败，请稍后刷新" : "Ratings could not be loaded") : isZh ? `覆盖 ${ratedBenchmarks} 个基准` : `Across ${ratedBenchmarks} benchmarks`}</div>
     </div>
   `;
 }
@@ -395,7 +439,7 @@ function renderRecommendations(filteredEnriched) {
 
   const w = normalizeWeights(state.weights).pct;
   document.getElementById("rec-subtitle").textContent = isZh
-    ? `当前权重：${w.llm}% LLM 审计 + ${w.human}% 人工评分 + ${w.cit}% 引用影响（可随时拖动下方滑块动态重排）`
+    ? `当前权重：${w.llm}% LLM 审计 + ${w.human}% 人工评分 + ${w.cit}% 引用影响，可在下方调整`
     : `Active weights: ${w.llm}% LLM Audit + ${w.human}% Human + ${w.cit}% Citation (adjust sliders below to re-rank)`;
 
   const top3 = pickTopRecommendations(filteredEnriched, state.recAuditedOnly);
@@ -405,31 +449,30 @@ function renderRecommendations(filteredEnriched) {
     return;
   }
 
-  const medals = isZh ? ["#1 首选推荐", "#2 次选推荐", "#3 优选推荐"] : ["#1 Top Pick", "#2 Runner-Up", "#3 Notable Pick"];
   grid.innerHTML = top3.map((item, idx) => {
     const reasons = buildRecommendationReasons(item, item._human, state.lang);
     const inCmp = state.compareSet.includes(item.bibkey);
     return `
-      <article class="rec-card rank-${idx + 1}">
+      <article class="rec-card">
         <div class="rec-card-top">
-          <span class="medal medal-${idx + 1}">${medals[idx]}</span>
-          <span class="rec-total-pill" title="Total Composite Score">Total ${item._total.toFixed(1)}</span>
-        </div>
-        <div>
-          <div class="rec-name" data-open-bib="${esc(item.bibkey)}">${esc(item.name)}</div>
-          <div class="rec-meta-line" title="${esc(item.venue)}">${esc(item.venue || "—")} · ${item.year || "—"}</div>
+          <span class="rec-rank">${idx + 1}</span>
+          <div class="rec-ident">
+            <button type="button" class="rec-name" data-open-bib="${esc(item.bibkey)}">${esc(item.name)}</button>
+            <div class="rec-meta-line" title="${esc(item.venue)}">${esc(venueYear(item))}</div>
+          </div>
+          <span class="rec-total">${item._total.toFixed(1)}<small>${isZh ? "综合分" : "Total"}</small></span>
         </div>
         <div class="rec-metrics-strip">
           <div class="rec-metric">
-            <div class="rec-metric-lbl">LLM Audit</div>
+            <div class="rec-metric-lbl">${isZh ? "LLM 审计" : "LLM audit"}</div>
             <div class="rec-metric-val" style="color:${item.llm_score !== null ? "var(--accent)" : "var(--ink-faint)"}">${item.llm_score !== null ? item.llm_score.toFixed(1) : "—"}</div>
           </div>
           <div class="rec-metric">
-            <div class="rec-metric-lbl">Human</div>
-            <div class="rec-metric-val" style="color:${item._human.score !== null ? "var(--indigo)" : "var(--ink-faint)"}">${item._human.score !== null ? item._human.score.toFixed(1) : "—"}</div>
+            <div class="rec-metric-lbl">${isZh ? "人工评分" : "Human"}</div>
+            <div class="rec-metric-val" style="color:${item._human.score !== null ? "var(--second)" : "var(--ink-faint)"}">${item._human.score !== null ? item._human.score.toFixed(1) : "—"}</div>
           </div>
           <div class="rec-metric">
-            <div class="rec-metric-lbl">Citations</div>
+            <div class="rec-metric-lbl">${isZh ? "引用" : "Citations"}</div>
             <div class="rec-metric-val">${formatInt(item.citations)}</div>
           </div>
         </div>
@@ -439,7 +482,7 @@ function renderRecommendations(filteredEnriched) {
         <div class="rec-card-actions">
           <button class="btn btn-xs btn-secondary" data-open-bib="${esc(item.bibkey)}">${isZh ? "审计详情" : "Audit Card"}</button>
           <button class="btn btn-xs btn-ghost" data-rate-bib="${esc(item.bibkey)}">${isZh ? "打分" : "Rate"}</button>
-          <button class="btn btn-xs btn-ghost" data-toggle-cmp="${esc(item.bibkey)}">${inCmp ? (isZh ? "✓ 已对比" : "✓ Added") : (isZh ? "+ 对比" : "+ Compare")}</button>
+          <button class="btn btn-xs btn-ghost" data-toggle-cmp="${esc(item.bibkey)}">${inCmp ? (isZh ? "已对比" : "Added") : (isZh ? "+ 对比" : "+ Compare")}</button>
         </div>
       </article>
     `;
@@ -452,7 +495,9 @@ function renderWeightFormula() {
   document.getElementById("val-w-human").textContent = `${norm.pct.human}%`;
   document.getElementById("val-w-cit").textContent = `${norm.pct.cit}%`;
   document.getElementById("formula-preview").textContent =
-    `Total = ${norm.pct.llm}% LLM + ${norm.pct.human}% Human + ${norm.pct.cit}% Citation`;
+    state.lang === "zh"
+      ? `${norm.pct.llm}% LLM 审计 + ${norm.pct.human}% 人工评分 + ${norm.pct.cit}% 引用`
+      : `${norm.pct.llm}% LLM audit + ${norm.pct.human}% human + ${norm.pct.cit}% citations`;
 }
 
 function renderTable(sortedItems) {
@@ -478,7 +523,7 @@ function renderTable(sortedItems) {
 
   const tbody = document.getElementById("leaderboard-tbody");
   if (!slice.length) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:42px;color:var(--ink-muted);">${isZh ? "没有找到匹配的医学 Benchmark，请调整搜索关键词或筛选器。" : "No matching benchmarks found."}</td></tr>`;
+    tbody.innerHTML = `<tr class="is-empty"><td colspan="8" style="text-align:center;padding:42px;color:var(--ink-muted);">${isZh ? "没有找到匹配的医学 Benchmark，请调整搜索关键词或筛选器。" : "No matching benchmarks found."}</td></tr>`;
     document.getElementById("pagination").innerHTML = "";
     return;
   }
@@ -493,14 +538,16 @@ function renderTable(sortedItems) {
           const title = `${dm.code} (${isZh ? dm.zh : dm.en}): ${v ?? "NA"}`;
           return `<span class="domain-dot ${cls}" title="${esc(title)}">${dm.code}</span>`;
         }).join("")}</div>`
-      : `<div class="partial-tag">${isZh ? "已通过4项原文核验 · 待深度审计" : "Screened (4/4 quotes) · Pending"}</div>`;
+      : item.tier === "community_submitted"
+      ? `<div class="partial-tag">${isZh ? "社区投稿，尚未筛选" : "Community submission, not screened"}</div>`
+      : `<div class="partial-tag">${isZh ? "已通过全文筛选" : "Passed full-text screening"}</div>`;
 
     const llmCell = item.llm_score !== null
       ? `
         <div class="score-stack">
           <div class="score-row-top">
             <span class="score-val teal">${item.llm_score.toFixed(1)}</span>
-            <span class="partial-tag">${item.audit_status}</span>
+            <span class="partial-tag">${esc(item.audit_status.replace("pilot_", ""))}</span>
           </div>
           <div class="micro-bar"><div class="micro-bar-fill fill-teal" style="width:${Math.min(100, item.llm_score)}%"></div></div>
           ${domDots}
@@ -518,20 +565,19 @@ function renderTable(sortedItems) {
         <div class="score-stack">
           <div class="score-row-top">
             <span class="score-val indigo">${item._human.score.toFixed(1)}</span>
-            <span class="partial-tag">${item._human.count} ${isZh ? "人评" : "votes"}${item._human.hasOnlyDemo ? " · demo" : ""}</span>
+            <span class="partial-tag">${item._human.count} ${isZh ? "人评" : "votes"}</span>
           </div>
           <div class="micro-bar"><div class="micro-bar-fill fill-indigo" style="width:${Math.min(100, item._human.score)}%"></div></div>
         </div>
       `
       : `
         <div class="score-stack">
-          <span class="score-val muted">${isZh ? "暂无评分" : "Unrated"}</span>
-          <button class="btn-link" style="padding:0;text-align:left;font-size:11.5px;" data-rate-bib="${esc(item.bibkey)}">${isZh ? "+ 成为首位打分者" : "+ Be first to rate"}</button>
+          <span class="score-val muted">${isZh ? "暂无" : "None"}</span>
         </div>
       `;
 
     const covLabel = item._coverage === "full" ? ""
-      : item._coverage === "audited" ? (isZh ? "缺人工分" : "no human")
+      : item._coverage === "audited" ? (isZh ? "无人工分" : "no human")
       : item._coverage === "community_only" ? (isZh ? "待LLM审" : "pending audit")
       : (isZh ? "仅引用分" : "cit-only");
 
@@ -539,30 +585,30 @@ function renderTable(sortedItems) {
 
     return `
       <tr>
-        <td class="col-cmp">
+        <td class="col-cmp" data-label="${isZh ? "加入对比" : "Compare"}">
           <input type="checkbox" data-toggle-cmp="${esc(item.bibkey)}" ${checked} aria-label="Compare ${esc(item.name)}" />
         </td>
-        <td class="col-rank"><span class="rank-num ${rank <= 3 ? "top-3" : ""}">#${rank}</span></td>
+        <td class="col-rank"><span class="rank-num ${rank <= 3 ? "top-3" : ""}">${rank}</span></td>
         <td class="col-name">
           <div class="bench-cell-title">
             <button type="button" class="bench-name-link" data-open-bib="${esc(item.bibkey)}">${esc(item.name)}</button>
             ${auditBadgeHTML(item.audit_status)}
-            ${item.llm_evaluated ? `<span class="pill">LLM</span>` : ""}
           </div>
           ${showSubTitle ? `<div class="bench-paper-title" title="${esc(item.title)}">${esc(item.title)}</div>` : ""}
-          <div class="bench-meta-tags">
-            ${tierBadgeHTML(item.tier)}
-            <span class="pill">${esc(catLabel(item.category))}</span>
-            <span class="pill">${esc(item.venue ? item.venue.slice(0, 34) + (item.venue.length > 34 ? "…" : "") : "—")} · ${item.year || "—"}</span>
-          </div>
+          <div class="bench-meta">${[
+            venueYear(item, 40),
+            tierLabel(item.tier),
+            catLabel(item.category),
+            item.llm_evaluated ? (isZh ? "评测 LLM" : "LLM-evaluated") : "",
+          ].filter(Boolean).map(esc).join(" · ")}</div>
         </td>
-        <td class="col-cit">
+        <td class="col-cit" data-label="${t("thCitations")}" title="${isZh ? "引用影响力指数" : "Citation impact index"}: ${item.citation_score}">
           <div class="cit-main">${formatInt(item.citations)}</div>
-          <div class="cit-sub">${item.cpm ? `${item.cpm}/mo` : "0/mo"} · idx ${item.citation_score}</div>
+          <div class="cit-sub">${Number(item.cpm || 0).toFixed(1)}${isZh ? "/月" : "/mo"}</div>
         </td>
-        <td class="col-llm">${llmCell}</td>
-        <td class="col-human">${humanCell}</td>
-        <td class="col-total">
+        <td class="col-llm" data-label="${t("sortLLM")}">${llmCell}</td>
+        <td class="col-human" data-label="${t("thHuman")}">${humanCell}</td>
+        <td class="col-total" data-label="${t("thTotal")}">
           <div class="score-stack">
             <div class="score-row-top">
               <span class="total-badge">${item._total.toFixed(1)}</span>
@@ -573,7 +619,7 @@ function renderTable(sortedItems) {
         </td>
         <td class="col-actions">
           <div class="row-actions">
-            <button class="btn btn-xs btn-secondary" data-open-bib="${esc(item.bibkey)}">${isZh ? "详情" : "Audit"}</button>
+            <button class="btn btn-xs btn-ghost" data-open-bib="${esc(item.bibkey)}">${isZh ? "详情" : "Audit"}</button>
             <button class="btn btn-xs btn-ghost" data-rate-bib="${esc(item.bibkey)}">${isZh ? "打分" : "Rate"}</button>
           </div>
         </td>
@@ -629,7 +675,7 @@ function renderAnalytics(allEnriched) {
   document.getElementById("chart-categories").innerHTML = renderCategoryBarsHTML(state.meta.by_category || {}, state.lang);
   document.getElementById("chart-scatter").innerHTML = renderQuadrantScatterSVG(allEnriched, state.lang);
   const auditedCount = allEnriched.filter(x => typeof x.llm_score === "number").length;
-  document.getElementById("scatter-count-tag").textContent = `${auditedCount} Audited Benchmarks`;
+  document.getElementById("scatter-count-tag").textContent = `n = ${auditedCount}`;
   document.getElementById("chart-dimensions").innerHTML = renderDimensionHealthHTML(state.meta.dim_distribution || {}, state.lang);
 }
 
@@ -682,6 +728,8 @@ function renderMethodology() {
 function renderAll() {
   applyI18n();
   renderAuthUI();
+  renderStoragePill();
+  renderFooterStats();
   renderMySubmissionsBanner();
   const allEnriched = getAllItemsEnriched();
   renderKPIs(allEnriched);
@@ -757,10 +805,10 @@ function renderAuthUI() {
   slot.innerHTML = `
     <div class="auth-user-pill">
       ${avatar}
-      <span>@${esc(uname)}</span>
-      ${state.auth.isAdmin ? `<span class="pill pill-emerald">ADMIN</span>` : ""}
-      <button type="button" class="btn-link" id="btn-github-switch" title="${isZh ? "切换到其他 GitHub 账号" : "Switch GitHub account"}" style="font-size:11.5px;padding:0 4px;">${t("btnSwitchAccount")}</button>
-      <button type="button" class="btn-link" id="btn-github-logout" style="font-size:11.5px;padding:0 4px;">${t("btnLogout")}</button>
+      <span class="auth-name">@${esc(uname)}</span>
+      ${state.auth.isAdmin ? `<span class="pill auth-role">${isZh ? "管理员" : "Admin"}</span>` : ""}
+      <button type="button" class="btn-link" id="btn-github-switch" title="${isZh ? "切换到其他 GitHub 账号" : "Switch GitHub account"}" style="font-size:12px;padding:0 4px;">${t("btnSwitchAccount")}</button>
+      <button type="button" class="btn-link" id="btn-github-logout" style="font-size:12px;padding:0 4px;">${t("btnLogout")}</button>
     </div>
   `;
   document.getElementById("btn-github-switch")?.addEventListener("click", async () => {
@@ -818,6 +866,11 @@ function renderMySubmissionsBanner() {
   });
 }
 
+function selfChecklistSummary(dims) {
+  const vals = Object.values(dims || {});
+  return vals.length ? { yes: vals.filter(v => v === 2).length, total: vals.length } : null;
+}
+
 function renderModerationView() {
   const host = document.getElementById("moderation-content");
   if (!host) return;
@@ -861,9 +914,12 @@ function renderModerationView() {
           : s.status === "rejected"
           ? `<span class="pill pill-rose">Rejected</span>`
           : `<span class="pill pill-amber">Pending Review</span>`;
-        const verifyPill = s.doi_verified
-          ? `<span class="pill pill-emerald">✓ DOI Verified (${esc(s.doi_meta?.source || "API")})</span>`
-          : `<span class="pill pill-amber">⚠ DOI Unverified</span>`;
+        const repoUrl = safeHttpUrl(s.repo_url);
+        const selfRate = selfChecklistSummary(s.self_audit_dimensions);
+        // doi_meta comes from the submitter's browser, so it is only a hint for the admin.
+        const verifyPill = s.doi_meta?.source
+          ? `<span class="pill pill-amber">${isZh ? `投稿者端查到（${esc(s.doi_meta.source)}），请点链接复核` : `Found by submitter (${esc(s.doi_meta.source)}), please re-check`}</span>`
+          : `<span class="pill pill-amber">DOI Unverified</span>`;
 
         return `
           <article class="mod-card" data-sub-id="${esc(s.submission_id)}">
@@ -874,7 +930,7 @@ function renderModerationView() {
                   ${stPill}
                   ${verifyPill}
                   <span class="pill">${esc(catLabel(s.category))}</span>
-                  ${s.llm_score !== null ? `<span class="pill pill-indigo">Self-Audit ${s.llm_score}</span>` : ""}
+                  ${selfRate ? `<span class="pill">${isZh ? `投稿者自评 ${selfRate.yes}/${selfRate.total} 项` : `Self-checklist ${selfRate.yes}/${selfRate.total}`}</span>` : ""}
                 </div>
                 <div style="font-size:13px;color:var(--ink-secondary);margin-top:4px;">${esc(s.title)}</div>
                 <div style="font-size:12px;color:var(--ink-muted);margin-top:4px;display:flex;gap:10px;flex-wrap:wrap;">
@@ -882,16 +938,16 @@ function renderModerationView() {
                   <span>· @${esc(s.submitter_github || "unknown")}</span>
                   <span>· ${esc(s.created_at?.slice(0, 10) || "")}</span>
                   ${doiUrl ? `<span>· <a href="${esc(doiUrl)}" target="_blank" rel="noopener">DOI/arXiv ↗</a></span>` : ""}
-                  ${s.repo_url ? `<span>· <a href="${esc(s.repo_url)}" target="_blank" rel="noopener">Repo ↗</a></span>` : ""}
+                  ${repoUrl ? `<span>· <a href="${esc(repoUrl)}" target="_blank" rel="noopener">Repo ↗</a></span>` : ""}
                 </div>
               </div>
-              <div class="mono" style="font-size:12px;color:var(--ink-muted);">${s.citations} citations</div>
+              <div class="mono" style="font-size:12px;color:var(--ink-muted);">${s.citations} citations ${isZh ? "（投稿者填写）" : "(self-reported)"}</div>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--ink-secondary);background:var(--bg-subtle);padding:8px 11px;border-radius:7px;">${esc(s.task || "—")}</p>
             <div class="mod-card-actions">
               <input type="text" class="mod-note-input" placeholder="${isZh ? "审核备注（可选，拒绝时建议写明原因）" : "Review note (optional)"}" value="${esc(s.review_note || "")}" />
-              ${s.status !== "approved" ? `<button type="button" class="btn btn-xs btn-primary" data-mod-action="approved" data-id="${esc(s.submission_id)}">${isZh ? "✓ 通过并上线" : "✓ Approve"}</button>` : ""}
-              ${s.status !== "rejected" ? `<button type="button" class="btn btn-xs btn-secondary" data-mod-action="rejected" data-id="${esc(s.submission_id)}">${isZh ? "✕ 拒绝" : "✕ Reject"}</button>` : ""}
+              ${s.status !== "approved" ? `<button type="button" class="btn btn-xs btn-primary" data-mod-action="approved" data-id="${esc(s.submission_id)}">${isZh ? "通过并上线" : "Approve"}</button>` : ""}
+              ${s.status !== "rejected" ? `<button type="button" class="btn btn-xs btn-secondary" data-mod-action="rejected" data-id="${esc(s.submission_id)}">${isZh ? "拒绝" : "Reject"}</button>` : ""}
               <button type="button" class="btn btn-xs btn-ghost" style="color:var(--rose);" data-mod-action="delete" data-id="${esc(s.submission_id)}">${isZh ? "删除" : "Delete"}</button>
             </div>
           </article>
@@ -981,7 +1037,7 @@ function renderDrawerContent(item, scrollToRating) {
     const d = audit.descriptors || {};
     const kf = audit.key_facts || {};
     const overlapWarning = (d.generator_overlap === "same_model" || d.generator_overlap === "same_family" || d.judge_overlap === "same_model" || d.judge_overlap === "same_family")
-      ? `<span class="pill pill-rose">⚠ Circularity Risk: Generator/Judge Overlap (${esc(d.generator_overlap)} / ${esc(d.judge_overlap)})</span>`
+      ? `<span class="pill pill-rose">Circularity Risk: Generator/Judge Overlap (${esc(d.generator_overlap)} / ${esc(d.judge_overlap)})</span>`
       : "";
 
     const evidenceRows = DIM_RUBRIC.map(dr => {
@@ -991,7 +1047,7 @@ function renderDrawerContent(item, scrollToRating) {
       return `
         <div class="evidence-row">
           <span class="score-pill ${scorePillClass(sc)}">${lbl}</span>
-          <div><strong class="mono">${dr.id}</strong><br/><span style="color:var(--ink-muted);font-size:11.5px;">${esc(isZh ? dr.zh : dr.en)}</span></div>
+          <div><strong class="mono">${dr.id}</strong><br/><span style="color:var(--ink-muted);font-size:12px;">${esc(isZh ? dr.zh : dr.en)}</span></div>
           <p class="evidence-quote ${q ? "" : "empty"}">${q ? `“${esc(q)}”` : (sc === "NA" ? (isZh ? "该维度不适用" : "Not applicable") : (isZh ? "论文正文未报告相关证据" : "Not reported in paper text"))}</p>
         </div>
       `;
@@ -1018,7 +1074,7 @@ function renderDrawerContent(item, scrollToRating) {
       </div>
 
       <div class="drawer-section">
-        <h3 class="drawer-section-title">${isZh ? "21 维度逐项得分与论文原文引证 (Verbatim Evidence)" : "21-Dimension Scores & Verbatim Paper Quotes"}</h3>
+        <h3 class="drawer-section-title">${isZh ? "21 维度逐项得分与论文原文引证" : "21-Dimension Scores & Verbatim Paper Quotes"}</h3>
         <div class="evidence-list">${evidenceRows}</div>
       </div>
     `;
@@ -1039,15 +1095,20 @@ function renderDrawerContent(item, scrollToRating) {
       </div>
     `;
   } else if (item.audit_status === "self_audited") {
-    const radar = item.domain_scores ? renderRadarSVG([{ label: item.name, scores: item.domain_scores }], 200, state.lang) : "";
     const dimPills = Object.entries(item.self_audit_dimensions || {}).map(([k, v]) =>
       `<span class="score-pill ${scorePillClass(v)}">${esc(k)}=${esc(v)}</span>`
     ).join(" ");
     auditSectionHTML = `
       <div class="drawer-section">
-        <h3 class="drawer-section-title">${isZh ? "社区提交自审记录 (待双 LLM 复核)" : "Community Self-Audit (Pending Dual-LLM Verification)"}</h3>
-        ${radar}
+        <h3 class="drawer-section-title">${isZh ? "投稿者自评清单（未经核验，不计入任何分数）" : "Submitter's Own Checklist (unverified, not scored)"}</h3>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">${dimPills}</div>
+      </div>
+    `;
+  } else if (item.tier === "community_submitted") {
+    auditSectionHTML = `
+      <div class="drawer-section">
+        <h3 class="drawer-section-title">${isZh ? "社区投稿" : "Community Submission"}</h3>
+        <p class="small-muted">${isZh ? "该条目由社区投稿，尚未经过本项目的全文筛选与 LLM 审计。" : "Submitted by the community; not yet screened or LLM-audited by this project."}</p>
       </div>
     `;
   } else {
@@ -1067,26 +1128,25 @@ function renderDrawerContent(item, scrollToRating) {
   // Reviews List
   const reviewsHTML = item._human.list.length
     ? item._human.list.map(r => {
-        const canDelete = state.backendMode === "supabase" && !r.is_demo && state.auth.user && (state.auth.isAdmin || r.user_id === state.auth.user.id);
+        const canDelete = state.backendMode === "supabase" && state.auth.user && (state.auth.isAdmin || r.user_id === state.auth.user.id);
         return `
         <div class="review-card">
           <div class="review-head">
             <div>
               <span class="review-author">${esc(r.reviewer)}</span>
-              ${r.github_username ? `<span class="mono" style="font-size:11px;color:var(--ink-muted);margin-left:4px;">@${esc(r.github_username)}</span>` : ""}
+              ${r.github_username ? `<span class="mono" style="font-size:12px;color:var(--ink-muted);margin-left:4px;">@${esc(r.github_username)}</span>` : ""}
               <span class="pill" style="margin-left:6px;">${esc(r.role)}</span>
-              ${r.is_demo ? `<span class="pill pill-amber" style="margin-left:4px;">Demo Seed</span>` : `<span class="pill pill-emerald" style="margin-left:4px;">Live Rating</span>`}
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
-              <span class="mono" style="font-weight:700;color:var(--indigo);">${r.overall.toFixed(1)} / 100 · <span style="color:var(--ink-muted);font-weight:400;">${esc(r.created_at)}</span></span>
-              ${canDelete ? `<button type="button" class="btn-link" style="color:var(--rose);font-size:11.5px;padding:0;" data-del-review="${esc(r.id)}">${isZh ? "删除" : "Delete"}</button>` : ""}
+              <span class="mono" style="font-weight:700;color:var(--second);">${r.overall.toFixed(1)} / 100 · <span style="color:var(--ink-muted);font-weight:400;">${esc(r.created_at)}</span></span>
+              ${canDelete ? `<button type="button" class="btn-link" style="color:var(--rose);font-size:12px;padding:0;" data-del-review="${esc(r.id)}">${isZh ? "删除" : "Delete"}</button>` : ""}
             </div>
           </div>
           <div class="review-aspects">
-            <span>Clinical ${r.scores.clinical}/5</span>
-            <span>Trust ${r.scores.trust}/5</span>
-            <span>Usability ${r.scores.usability}/5</span>
-            <span>Discrimination ${r.scores.discrimination}/5</span>
+            <span>${isZh ? "临床相关性" : "Clinical"} ${r.scores.clinical}/5</span>
+            <span>${isZh ? "可信度" : "Trust"} ${r.scores.trust}/5</span>
+            <span>${isZh ? "易用" : "Usability"} ${r.scores.usability}/5</span>
+            <span>${isZh ? "区分度" : "Discrimination"} ${r.scores.discrimination}/5</span>
           </div>
           ${r.comment ? `<p class="review-comment">${esc(r.comment)}</p>` : ""}
         </div>
@@ -1096,7 +1156,7 @@ function renderDrawerContent(item, scrollToRating) {
 
   const needGithubForRate = state.backendMode === "supabase" && !state.auth.user;
   const existingMyReview = (state.backendMode === "supabase" && state.auth.user)
-    ? item._human.list.find(r => !r.is_demo && r.user_id === state.auth.user.id)
+    ? item._human.list.find(r => r.user_id === state.auth.user.id)
     : null;
   const initScores = existingMyReview?.scores || { clinical: 4, trust: 4, usability: 4, discrimination: 4 };
   const initOverall = (20 * (initScores.clinical + initScores.trust + initScores.usability + initScores.discrimination) / 4).toFixed(1);
@@ -1108,9 +1168,9 @@ function renderDrawerContent(item, scrollToRating) {
       <h2 class="drawer-title" id="drawer-title">${esc(item.name)}</h2>
       <p class="drawer-paper-title">${esc(item.title)}</p>
       <div class="drawer-links">
-        <span>${esc(item.venue || "—")} (${item.year || "—"})</span>
+        <span>${esc(venueYear(item))}</span>
         ${doiUrl ? `<span>·</span><a href="${esc(doiUrl)}" target="_blank" rel="noopener">Paper / DOI ↗</a>` : ""}
-        ${item.repo_url ? `<span>·</span><a href="${esc(item.repo_url)}" target="_blank" rel="noopener">Dataset / Code ↗</a>` : ""}
+        ${safeHttpUrl(item.repo_url) ? `<span>·</span><a href="${esc(safeHttpUrl(item.repo_url))}" target="_blank" rel="noopener">Dataset / Code ↗</a>` : ""}
         <span>·</span>
         <button type="button" class="btn-link" id="btn-copy-bib">Copy BibTeX</button>
       </div>
@@ -1119,24 +1179,24 @@ function renderDrawerContent(item, scrollToRating) {
 
     <div class="drawer-score-summary">
       <div class="summary-tile">
-        <div class="summary-tile-label">Total Score</div>
+        <div class="summary-tile-label">${isZh ? "综合分" : "Total score"}</div>
         <div class="summary-tile-val">${item._total.toFixed(1)}</div>
         <div class="summary-tile-sub">${isZh ? "按当前权重实时计算" : "Live weighted"}</div>
       </div>
       <div class="summary-tile">
-        <div class="summary-tile-label">LLM Audit</div>
+        <div class="summary-tile-label">${isZh ? "LLM 审计分" : "LLM audit"}</div>
         <div class="summary-tile-val" style="color:var(--accent)">${item.llm_score !== null ? item.llm_score.toFixed(1) : "—"}</div>
-        <div class="summary-tile-sub">${esc(item.audit_status)}</div>
+        <div class="summary-tile-sub">${item.llm_score !== null ? esc(item.audit_status) : (isZh ? "尚未审计" : "Not audited")}</div>
       </div>
       <div class="summary-tile">
-        <div class="summary-tile-label">Human Score</div>
-        <div class="summary-tile-val" style="color:var(--indigo)">${item._human.score !== null ? item._human.score.toFixed(1) : "—"}</div>
+        <div class="summary-tile-label">${isZh ? "人工评分" : "Human score"}</div>
+        <div class="summary-tile-val" style="color:var(--second)">${item._human.score !== null ? item._human.score.toFixed(1) : "—"}</div>
         <div class="summary-tile-sub">${item._human.count} ${isZh ? "条评分" : "ratings"}</div>
       </div>
       <div class="summary-tile">
-        <div class="summary-tile-label">Citations</div>
-        <div class="summary-tile-val" style="color:var(--amber)">${formatInt(item.citations)}</div>
-        <div class="summary-tile-sub">${item.cpm}/mo · idx ${item.citation_score}</div>
+        <div class="summary-tile-label">${isZh ? "引用" : "Citations"}</div>
+        <div class="summary-tile-val">${formatInt(item.citations)}</div>
+        <div class="summary-tile-sub">${Number(item.cpm || 0).toFixed(1)}${isZh ? "/月 · 指数" : "/mo · index"} ${item.citation_score}</div>
       </div>
     </div>
 
@@ -1144,8 +1204,8 @@ function renderDrawerContent(item, scrollToRating) {
 
     <div class="drawer-section" id="drawer-rating-section">
       <h3 class="drawer-section-title">
-        <span>${isZh ? "我要打分 · Community & Clinician Rating" : "Rate This Benchmark · Community & Clinician Score"}</span>
-        <span class="mono" style="color:var(--indigo);" id="rate-live-preview">${initOverall} / 100</span>
+        <span>${isZh ? "我要打分" : "Rate this benchmark"}</span>
+        <span class="mono" style="color:var(--second);" id="rate-live-preview">${initOverall} / 100</span>
       </h3>
       ${needGithubForRate ? `
         <div class="auth-gate-box">
@@ -1156,19 +1216,19 @@ function renderDrawerContent(item, scrollToRating) {
       <form class="rate-form ${needGithubForRate ? "hidden" : ""}" id="drawer-rate-form" data-bibkey="${esc(item.bibkey)}">
         <div class="rate-sliders-grid">
           <div class="rate-slider-box">
-            <div class="rate-slider-top"><span>${isZh ? "临床相关性 Clinical" : "Clinical Relevance"}</span><span class="mono" id="rv-clinical">${initScores.clinical.toFixed(1)} / 5</span></div>
+            <div class="rate-slider-top"><span>${isZh ? "临床相关性" : "Clinical Relevance"}</span><span class="mono" id="rv-clinical">${initScores.clinical.toFixed(1)} / 5</span></div>
             <input type="range" name="clinical" min="1" max="5" step="0.5" value="${initScores.clinical}" />
           </div>
           <div class="rate-slider-box">
-            <div class="rate-slider-top"><span>${isZh ? "标准答案可信度 Trust" : "Gold Standard Trust"}</span><span class="mono" id="rv-trust">${initScores.trust.toFixed(1)} / 5</span></div>
+            <div class="rate-slider-top"><span>${isZh ? "标准答案可信度" : "Gold Standard Trust"}</span><span class="mono" id="rv-trust">${initScores.trust.toFixed(1)} / 5</span></div>
             <input type="range" name="trust" min="1" max="5" step="0.5" value="${initScores.trust}" />
           </div>
           <div class="rate-slider-box">
-            <div class="rate-slider-top"><span>${isZh ? "易用与复现 Usability" : "Usability & Repro"}</span><span class="mono" id="rv-usability">${initScores.usability.toFixed(1)} / 5</span></div>
+            <div class="rate-slider-top"><span>${isZh ? "易用与可复现" : "Usability & Repro"}</span><span class="mono" id="rv-usability">${initScores.usability.toFixed(1)} / 5</span></div>
             <input type="range" name="usability" min="1" max="5" step="0.5" value="${initScores.usability}" />
           </div>
           <div class="rate-slider-box">
-            <div class="rate-slider-top"><span>${isZh ? "区分度与时效 Discrimination" : "Discrimination"}</span><span class="mono" id="rv-discrimination">${initScores.discrimination.toFixed(1)} / 5</span></div>
+            <div class="rate-slider-top"><span>${isZh ? "区分度与时效" : "Discrimination"}</span><span class="mono" id="rv-discrimination">${initScores.discrimination.toFixed(1)} / 5</span></div>
             <input type="range" name="discrimination" min="1" max="5" step="0.5" value="${initScores.discrimination}" />
           </div>
         </div>
@@ -1249,7 +1309,6 @@ function renderDrawerContent(item, scrollToRating) {
       ...payload,
       overall: Math.round(20 * (payload.scores.clinical + payload.scores.trust + payload.scores.usability + payload.scores.discrimination) / 4 * 10) / 10,
       created_at: new Date().toISOString().slice(0, 10),
-      is_demo: false,
     };
 
     if (state.backendMode === "supabase") {
@@ -1299,7 +1358,7 @@ function openCompareModal() {
   const all = getAllItemsEnriched();
   const selected = state.compareSet.map(b => all.find(x => x.bibkey === b)).filter(Boolean);
   const isZh = state.lang === "zh";
-  const colors = ["#0d7a72", "#4f46e5", "#d97706"];
+  const colors = ["var(--series-1)", "var(--series-2)", "var(--series-3)"];
 
   const radarSeries = selected.map((it, i) => ({
     label: it.name,
@@ -1317,11 +1376,11 @@ function openCompareModal() {
 
   const rows = [
     [isZh ? "医学方向" : "Direction", it => esc(catLabel(it.category))],
-    [isZh ? "期刊 / 会议 (年份)" : "Venue (Year)", it => `${esc(it.venue || "—")} (${it.year || "—"})`],
-    [isZh ? "综合推荐分 Total" : "Total Score", it => `<strong class="mono" style="font-size:15px;">${it._total.toFixed(1)}</strong>`],
-    [isZh ? "LLM 审计分" : "LLM Audit Score", it => `<strong class="mono" style="color:var(--accent)">${it.llm_score !== null ? it.llm_score.toFixed(1) : "Pending"}</strong>`],
-    [isZh ? "人工社区分" : "Human Score", it => `<strong class="mono" style="color:var(--indigo)">${it._human.score !== null ? `${it._human.score.toFixed(1)} (${it._human.count})` : "Unrated"}</strong>`],
-    [isZh ? "Citation (月均)" : "Citations (/mo)", it => `<strong class="mono">${formatInt(it.citations)}</strong> <span class="mono" style="color:var(--ink-muted)">(${it.cpm}/mo)</span>`],
+    [isZh ? "期刊 / 会议 (年份)" : "Venue (Year)", it => esc(venueYear(it))],
+    [isZh ? "综合分" : "Total Score", it => `<strong class="mono" style="font-size:15px;">${it._total.toFixed(1)}</strong>`],
+    [isZh ? "LLM 审计分" : "LLM Audit Score", it => `<strong class="mono" style="color:var(--accent)">${it.llm_score !== null ? it.llm_score.toFixed(1) : (isZh ? "待审计" : "Pending")}</strong>`],
+    [isZh ? "人工社区分" : "Human Score", it => `<strong class="mono" style="color:var(--second)">${it._human.score !== null ? `${it._human.score.toFixed(1)} (${it._human.count})` : (isZh ? "暂无" : "Unrated")}</strong>`],
+    [isZh ? "引用（月均）" : "Citations (/mo)", it => `<strong class="mono">${formatInt(it.citations)}</strong> <span class="mono" style="color:var(--ink-muted)">(${it.cpm}/mo)</span>`],
     [isZh ? "数据获取" : "Data Access", it => esc(it.data_access || (it.items_released ? "public" : "not_stated"))],
     [isZh ? "涵盖模态" : "Modalities", it => esc((it.modalities || []).join(", ") || "—")],
     ...DOMAIN_META.map(dm => [
@@ -1380,27 +1439,7 @@ function computeSelfAuditDraft() {
   });
   const vals = Object.values(checkedDims);
   const overall = Math.round((100 * vals.reduce((a, b) => a + b, 0)) / (2 * vals.length) * 10) / 10;
-
-  const domainScores = {};
-  for (const dm of DOMAIN_META) {
-    const dKeys = Object.keys(checkedDims).filter(k => k.startsWith(dm.code));
-    if (dKeys.length) {
-      domainScores[dm.code] = Math.round((100 * dKeys.reduce((a, k) => a + checkedDims[k], 0)) / (2 * dKeys.length) * 10) / 10;
-    } else {
-      domainScores[dm.code] = null;
-    }
-  }
-  const highlights = [];
-  if (checkedDims.RS1 === 2) highlights.push("clinician_full");
-  if (checkedDims.RS3 === 2) highlights.push("multi_annotator");
-  if (checkedDims.RS5 === 2) highlights.push("agreement_stat");
-  if (checkedDims.CV2 === 2) highlights.push("clinical_baseline");
-  if (checkedDims.EV1 === 2) highlights.push("leakage_guard");
-  if (checkedDims.EV2 === 2) highlights.push("external_val");
-  if (checkedDims.TR1 === 2) highlights.push("open_data");
-  if (checkedDims.TR2 === 2) highlights.push("eval_code");
-
-  return { overall, domainScores, checkedDims, highlights, nDims: vals.length };
+  return { overall, checkedDims };
 }
 
 function updateSelfAuditPreview() {
@@ -1412,11 +1451,15 @@ function setSubmitStep(step) {
   document.querySelectorAll(".form-tab").forEach(btn => btn.classList.toggle("active", btn.getAttribute("data-step") === String(step)));
   document.getElementById("submit-step-1").classList.toggle("active", step === 1);
   document.getElementById("submit-step-2").classList.toggle("active", step === 2);
-  if (step === 2) updateSelfAuditPreview();
+  if (step === 2) {
+    state.selfChecklistSeen = true;
+    updateSelfAuditPreview();
+  }
 }
 
 function openSubmitModal() {
   setSubmitStep(1);
+  state.selfChecklistSeen = false;
   state.submitVerifyState = { doiVerified: false, doiMeta: {}, duplicate: null };
   const banner = document.getElementById("doi-verify-banner");
   if (banner) {
@@ -1472,9 +1515,8 @@ function buildSubmissionPayload() {
   const maxCit = state.meta?.max_citations || 7472;
   const cNorm = Math.round((100 * Math.log10(1 + citations) / Math.log10(1 + maxCit)) * 10) / 10;
 
-  const isStep2 = document.getElementById("submit-step-2").classList.contains("active");
-  const anySelfChecked = [...document.querySelectorAll("#self-audit-grid input:checked")].length > 0;
-  const selfAudit = (isStep2 || anySelfChecked) ? computeSelfAuditDraft() : null;
+  // Some boxes are pre-checked, so only record the checklist if the submitter opened it.
+  const selfAudit = state.selfChecklistSeen ? computeSelfAuditDraft() : null;
 
   return {
     name: String(fd.get("name") || "").trim(),
@@ -1494,10 +1536,10 @@ function buildSubmissionPayload() {
     items_released: document.getElementById("sub-released").checked,
     data_access: document.getElementById("sub-released").checked ? "public" : "on_request",
     tier: "community_submitted",
-    llm_score: selfAudit ? selfAudit.overall : null,
-    domain_scores: selfAudit ? selfAudit.domainScores : null,
-    n_scored_dims: selfAudit ? selfAudit.nDims : 0,
-    highlights: selfAudit ? selfAudit.highlights : [],
+    llm_score: null,
+    domain_scores: null,
+    n_scored_dims: 0,
+    highlights: [],
     self_audit_dimensions: selfAudit ? selfAudit.checkedDims : {},
   };
 }
@@ -1521,6 +1563,13 @@ function bindEvents() {
     renderAll();
   });
 
+  document.getElementById("brand-home").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      e.currentTarget.click();
+    }
+  });
+
   // Language & Theme toggles
   document.getElementById("btn-lang").addEventListener("click", () => {
     state.lang = state.lang === "zh" ? "en" : "zh";
@@ -1532,12 +1581,7 @@ function bindEvents() {
     document.documentElement.setAttribute("data-theme", state.theme);
   });
 
-  // Demo seed & Rec toggles
-  document.getElementById("toggle-demo-reviews").addEventListener("change", (e) => {
-    state.includeDemoReviews = e.target.checked;
-    renderAll();
-  });
-
+  // Recommendation toggle
   document.getElementById("toggle-rec-audited-only").addEventListener("change", (e) => {
     state.recAuditedOnly = e.target.checked;
     renderAll();
@@ -1770,8 +1814,8 @@ function bindEvents() {
       state.submitVerifyState = { doiVerified: Boolean(result.ok), doiMeta: result.metadata || {}, duplicate: result.duplicate };
       banner.className = "verify-banner err";
       banner.textContent = isZh
-        ? `⚠ 疑似重复收录：库中已存在「${result.duplicate.item.name}」(${result.duplicate.item.bibkey})，匹配依据：${result.duplicate.reason}`
-        : `⚠ Possible duplicate: "${result.duplicate.item.name}" (${result.duplicate.item.bibkey}) matched by ${result.duplicate.reason}.`;
+        ? `疑似重复收录：库中已存在「${result.duplicate.item.name}」(${result.duplicate.item.bibkey})，匹配依据：${result.duplicate.reason}`
+        : `Possible duplicate: "${result.duplicate.item.name}" (${result.duplicate.item.bibkey}) matched by ${result.duplicate.reason}.`;
       return;
     }
 
@@ -1790,8 +1834,8 @@ function bindEvents() {
 
       banner.className = "verify-banner ok";
       banner.textContent = isZh
-        ? `✓ 已通过 ${m.source} 核验并自动填充！引用量：${m.citations} · 年份：${m.year || "—"}`
-        : `✓ Verified via ${m.source} and autofilled (${m.citations} citations, ${m.year || "—"}).`;
+        ? `已通过 ${m.source} 核验并自动填充！引用量：${m.citations} · 年份：${m.year || "—"}`
+        : `Verified via ${m.source} and autofilled (${m.citations} citations, ${m.year || "—"}).`;
     } else if (result.reason === "invalid_format") {
       state.submitVerifyState = { doiVerified: false, doiMeta: {}, duplicate: null };
       banner.className = "verify-banner warn";
@@ -1822,6 +1866,12 @@ function bindEvents() {
       return;
     }
 
+    if (payload.repo_url && !safeHttpUrl(payload.repo_url)) {
+      setSubmitStep(1);
+      showToast(isZh ? "仓库链接必须以 http:// 或 https:// 开头" : "Repository link must start with http:// or https://");
+      return;
+    }
+
     // Automatic duplicate guard before writing
     const existingAll = [...state.allSubmissions, ...state.submittedItems, ...state.baseItems];
     const parsedId = parsePaperIdentifier(payload.doi);
@@ -1837,8 +1887,8 @@ function bindEvents() {
       if (banner) {
         banner.className = "verify-banner err";
         banner.textContent = isZh
-          ? `⚠ 禁止重复提交：库中已存在「${dup.item.name}」(${dup.item.bibkey})`
-          : `⚠ Duplicate blocked: "${dup.item.name}" (${dup.item.bibkey}) already exists.`;
+          ? `禁止重复提交：库中已存在「${dup.item.name}」(${dup.item.bibkey})`
+          : `Duplicate blocked: "${dup.item.name}" (${dup.item.bibkey}) already exists.`;
       }
       showToast(isZh ? "检测到重复 Benchmark，请勿重复提交" : "Duplicate benchmark detected");
       return;
@@ -1850,8 +1900,10 @@ function bindEvents() {
           {
             ...payload,
             doi: parsedId.doi || payload.doi,
-            doi_verified: state.submitVerifyState.doiVerified,
-            doi_meta: state.submitVerifyState.doiMeta,
+            // Drop the lookup result if the DOI was edited after it was checked
+            doi_meta: state.submitVerifyState.doiVerified
+              && state.submitVerifyState.doiMeta.canonicalDoi === (parsedId.doi || payload.doi)
+              ? state.submitVerifyState.doiMeta : {},
           },
           state.meta?.max_citations || 7472,
           state.meta?.max_cpm || 50
@@ -1875,7 +1927,7 @@ function bindEvents() {
       cpm: payload.citations,
       language_component: true,
       tags: ["community_submitted"],
-      audit_status: payload.llm_score !== null ? "self_audited" : "community_pending",
+      audit_status: Object.keys(payload.self_audit_dimensions).length ? "self_audited" : "community_pending",
       quotes: { resource: payload.task, test_rule: "", reference: "", result: "" },
       ...payload,
     };

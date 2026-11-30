@@ -287,7 +287,16 @@ begin
 
   new.user_id := auth.uid();
   new.submitter_github := coalesce(v_gh, '');
+  new.created_at := now();
   new.status := 'pending';
+  -- Audit scores come only from the project's own LLM audit, never from a client.
+  -- A submitter's self-checklist stays in self_audit_dimensions and is not scored.
+  new.llm_score := null;
+  new.domain_scores := null;
+  new.n_scored_dims := 0;
+  new.highlights := '[]'::jsonb;
+  -- A client-side DOI lookup is a hint for the admin, not a verification.
+  new.doi_verified := false;
   new.reviewed_by := null;
   new.reviewed_at := null;
   new.review_note := '';
@@ -353,6 +362,35 @@ create policy "Admin or submitter of pending item can delete"
   on public.submissions for delete
   to authenticated
   using (public.is_admin() or (auth.uid() = user_id and status = 'pending'));
+
+-- Only http(s) repository links; also clears values written by older versions.
+update public.submissions
+   set repo_url = ''
+ where repo_url <> '' and repo_url !~* '^https?://';
+alter table public.submissions drop constraint if exists submissions_repo_url_http;
+alter table public.submissions add constraint submissions_repo_url_http
+  check (repo_url = '' or repo_url ~* '^https?://');
+
+-- Remove self-reported scores stored by older versions
+-- (self_audit_dimensions keeps the submitter's answers).
+update public.submissions
+   set llm_score = null, domain_scores = null, n_scored_dims = 0,
+       highlights = '[]'::jsonb, doi_verified = false
+ where llm_score is not null or domain_scores is not null
+    or n_scored_dims <> 0 or highlights <> '[]'::jsonb or doi_verified;
+
+-- ----------------------------------------------------------------------------
+-- 5b. Table privileges. RLS filters rows, but a role also needs a GRANT before
+--     it can touch the table at all; without these every request returns 401/403.
+--     profiles and admin_allowlist get no grants on purpose: the site reads the
+--     signed-in profile only through get_my_profile().
+-- ----------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select on public.reviews, public.submissions to anon, authenticated;
+grant insert, update, delete on public.reviews, public.submissions to authenticated;
+-- The submissions SELECT policy calls is_admin(), so anon must be able to run it
+-- (it returns false for anyone who is not signed in as an admin).
+grant execute on function public.is_admin() to anon, authenticated;
 
 -- ============================================================================
 -- 6. BACKFILL EXISTING GITHUB USERS & SET ADMIN GITHUB USERNAME

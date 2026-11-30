@@ -17,7 +17,7 @@
    values ('你的GitHub用户名', 'Primary GitHub Admin')
    on conflict (github_username) do nothing;
    ```
-4. 点击 **Run** 执行。成功后，数据库会自动建好 `admin_allowlist`、`profiles`、`reviews`、`submissions` 四张表及行级安全规则（RLS）。
+4. 点击 **Run** 执行。成功后，数据库会自动建好 `admin_allowlist`、`profiles`、`reviews`、`submissions` 四张表、行级安全规则（RLS）及访问授权（GRANT）。脚本可重复执行：更新后整份重新运行一次即可，不会删除已有评分和投稿；但会清空旧投稿里的自评分，以及不以 http(s) 开头的仓库链接。
 
 > ℹ️ **为什么这样设计最安全？**
 > 我们没有在前端硬编码管理员密码，也没有信任用户自己可篡改的 `user_metadata`；而是在 PostgreSQL 触发器里只采信 GitHub OAuth 首次注册时的真实身份，并由数据库的 `public.is_admin()` 函数在服务端校验权限。

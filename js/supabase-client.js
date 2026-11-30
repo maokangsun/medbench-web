@@ -128,7 +128,6 @@ export function mapReviewRow(r) {
     overall: Number(r.overall ?? (20 * (Number(r.clinical) + Number(r.trust) + Number(r.usability) + Number(r.discrimination)) / 4)),
     comment: r.comment || "",
     created_at: (r.created_at || "").slice(0, 10),
-    is_demo: false,
     source: "supabase",
   };
 }
@@ -139,6 +138,10 @@ export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
   const cpm = citations;
   const vNorm = 100 * Math.log10(1 + cpm) / Math.log10(1 + Math.max(1, maxCpm));
   const citationScore = Math.round((0.65 * cNorm + 0.35 * vNorm) * 10) / 10;
+
+  // Self-checklist answers are shown as the submitter's own claims. They never
+  // fill llm_score / domain_scores / highlights, which only the LLM audit sets.
+  const selfDims = s.self_audit_dimensions || {};
 
   return {
     id: s.bibkey,
@@ -166,16 +169,15 @@ export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
     cit_known: citations > 0,
     cpm,
     citation_score: citationScore,
-    audit_status: s.llm_score !== null && s.llm_score !== undefined ? "self_audited" : "community_pending",
-    llm_score: s.llm_score !== null && s.llm_score !== undefined ? Number(s.llm_score) : null,
-    domain_scores: s.domain_scores || null,
-    n_scored_dims: Number(s.n_scored_dims || 0),
+    audit_status: Object.keys(selfDims).length ? "self_audited" : "community_pending",
+    llm_score: null,
+    domain_scores: null,
+    n_scored_dims: 0,
     modalities: Array.isArray(s.modalities) ? s.modalities : ["text"],
-    highlights: Array.isArray(s.highlights) ? s.highlights : [],
-    self_audit_dimensions: s.self_audit_dimensions || {},
+    highlights: [],
+    self_audit_dimensions: selfDims,
     submitted_by: s.submitted_by || (s.submitter_github ? `@${s.submitter_github}` : "Community"),
     submitter_github: s.submitter_github || "",
-    doi_verified: Boolean(s.doi_verified),
     doi_meta: s.doi_meta || {},
     status: s.status || "pending",
     review_note: s.review_note || "",
@@ -276,11 +278,6 @@ export async function createPendingSubmission(payload, maxCitations, maxCpm) {
     data_access: payload.data_access || "public",
     submitted_by: payload.submitted_by || "",
     self_audit_dimensions: payload.self_audit_dimensions || {},
-    llm_score: payload.llm_score,
-    domain_scores: payload.domain_scores,
-    n_scored_dims: payload.n_scored_dims || 0,
-    highlights: payload.highlights || [],
-    doi_verified: Boolean(payload.doi_verified),
     doi_meta: payload.doi_meta || {},
     status: "pending",
   };

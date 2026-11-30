@@ -1,13 +1,12 @@
 // Transparent scoring & recommendation engine for MedBench Atlas
 
-export function computeHumanStats(reviews, includeDemo = true) {
-  const list = (reviews || []).filter(r => includeDemo || !r.is_demo);
+export function computeHumanStats(reviews) {
+  const list = reviews || [];
   if (!list.length) {
     return {
       score: null,
       count: 0,
       clinicianCount: 0,
-      hasOnlyDemo: false,
       aspects: null,
       list: [],
     };
@@ -15,7 +14,6 @@ export function computeHumanStats(reviews, includeDemo = true) {
   let sumOverall = 0;
   let sumC = 0, sumT = 0, sumU = 0, sumD = 0;
   let clinCount = 0;
-  let allDemo = true;
   for (const r of list) {
     const sc = r.scores || {};
     const c = Number(sc.clinical ?? 3);
@@ -28,14 +26,12 @@ export function computeHumanStats(reviews, includeDemo = true) {
     if ((r.role || "").toLowerCase().includes("clinician") || (r.role || "").includes("医生")) {
       clinCount += 1;
     }
-    if (!r.is_demo) allDemo = false;
   }
   const n = list.length;
   return {
     score: Math.round((sumOverall / n) * 10) / 10,
     count: n,
     clinicianCount: clinCount,
-    hasOnlyDemo: allDemo,
     aspects: {
       clinical: Math.round((sumC / n) * 10) / 10,
       trust: Math.round((sumT / n) * 10) / 10,
