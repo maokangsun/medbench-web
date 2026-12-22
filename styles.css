@@ -1567,31 +1567,32 @@ input[type="range"] {
   overflow-y: auto;
 }
 
-.form-tabs {
-  display: flex;
-  gap: 24px;
-  margin-bottom: 18px;
-  border-bottom: 1px solid var(--border);
+.step-line {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--ink-muted);
 }
+.step-line b { color: var(--accent); font-weight: 600; }
 
-.form-tab {
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--ink-secondary);
-  font-size: 14px;
-  padding: 8px 0;
+.modality-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.form-field .modality-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  font-weight: 400;
+  color: var(--ink-muted);
   cursor: pointer;
 }
+.modality-list b { display: block; font-size: 13px; font-weight: 600; color: var(--ink-primary); }
 
-.form-tab.active {
-  color: var(--accent);
-  font-weight: 600;
-  border-bottom-color: var(--accent);
-}
+/* The main action comes first in the page, so Enter triggers it, but sits on the right */
+.submit-actions { flex-direction: row-reverse; justify-content: flex-start; }
 
-.form-step { display: none; }
-.form-step.active { display: block; }
+.mod-rating-row { font-size: 12.5px; color: var(--ink-secondary); }
 
 .form-grid {
   display: grid;
@@ -1638,89 +1639,8 @@ input[type="range"] {
   background: var(--bg-surface);
 }
 
-.check-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.check-pills label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.form-inline-toggles {
-  flex-direction: row;
-  align-items: center;
-  gap: 16px;
-  padding-top: 20px;
-}
-
-.self-audit-preview {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  background: var(--bg-accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  margin-bottom: 14px;
-}
-
 .small-muted {
   margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
-.self-audit-score-pill {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--accent);
-  white-space: nowrap;
-}
-
-.self-audit-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-.self-audit-group {
-  grid-column: 1 / -1;
-  margin-top: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-secondary);
-}
-
-.audit-check-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 9px 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  cursor: pointer;
-}
-
-.audit-check-item strong {
-  display: block;
-  font-size: 12.5px;
-}
-
-.audit-check-item span {
-  display: block;
   font-size: 12px;
   color: var(--ink-muted);
 }
@@ -1733,11 +1653,6 @@ input[type="range"] {
   margin-top: 18px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
-}
-
-.right-actions {
-  display: flex;
-  gap: 8px;
 }
 
 /* Compare Matrix */
@@ -2433,12 +2348,10 @@ input[type="range"] {
   .audit-summary { grid-template-columns: 1fr; }
   .evidence-row { grid-template-columns: 36px 1fr; }
   .evidence-row .evidence-quote { grid-column: 1 / -1; }
-  .form-grid, .self-audit-grid { grid-template-columns: 1fr; }
+  .form-grid, .modality-list { grid-template-columns: 1fr; }
   .form-field.span-2 { grid-column: auto; }
-  .form-inline-toggles { flex-wrap: wrap; padding-top: 0; }
   .modal-backdrop { padding: 8px; }
   .modal-footer-bar { flex-wrap: wrap; }
-  .right-actions { flex-wrap: wrap; }
   .doi-verify-row { flex-direction: column; }
   .mod-summary-grid { grid-template-columns: repeat(2, 1fr); }
   .rubric-domain-card { overflow-x: auto; }

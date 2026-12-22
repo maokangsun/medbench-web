@@ -33,6 +33,23 @@ export const ROLE_OPTIONS = [
   O("Student / Learner", "学生", "Student"),
 ];
 
+/* Asked only for a paper a rater has just added: it has not been through this project's screening,
+   so these cover the inclusion criteria (search_filter/SCOPE_v3.md). Not scored; the admin sees the
+   answers when reviewing the paper. Stored as answers.scope. */
+export const SCOPE_OPTIONS = [O("yes", "是", "Yes"), O("no", "否", "No"), O("unsure", "不确定", "Unsure")];
+export const SCOPE_QUESTIONS = [
+  { key: "medical", zh: "测试题本身是人类医学问题吗？", en: "Are the test items themselves human medical questions?",
+    hintZh: "例如诊断、治疗、用药、预后、医患沟通、医学证据、公共卫生、健康指标测量。药物研发、动植物、脑机接口不算。",
+    hintEn: "For example diagnosis, treatment, medication, prognosis, patient communication, medical evidence, public health or measuring a health indicator. Drug discovery, animals or plants, and brain–computer interfaces do not count." },
+  { key: "proposed", zh: "这个 benchmark 是这篇论文自己提出的吗？", en: "Does this paper itself propose the benchmark?",
+    hintZh: "数据集、测试集、挑战赛都算。只在别人的 benchmark 上比较模型的不算。",
+    hintEn: "A dataset, test set or challenge also counts. Only comparing models on someone else’s benchmark does not." },
+  { key: "defined", zh: "论文写明了任务、哪些数据用于测试、参考答案和评分方法吗？", en: "Does the paper state the task, which data are used for testing, the reference answers and how methods are scored?",
+    hintZh: "四样都写了才选“是”。", hintEn: "Choose “Yes” only if all four are stated." },
+  { key: "result", zh: "论文报告了至少一个模型或方法在它上面的结果吗？", en: "Does the paper report a result on it for at least one model or method?" },
+];
+export const scopeComplete = scope => SCOPE_QUESTIONS.every(q => scope?.[q.key]);
+
 /* Follow-up questions per criterion.
    type: "one" (single choice) | "many" (tick all that apply) | "int" (whole number)
    when(a): shown only if true. optional: may stay empty. none: the option that excludes the others.

@@ -136,10 +136,6 @@ export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
   const vNorm = 100 * Math.log10(1 + cpm) / Math.log10(1 + Math.max(1, maxCpm));
   const citationScore = Math.round((0.65 * cNorm + 0.35 * vNorm) * 10) / 10;
 
-  // Self-checklist answers are shown as the submitter's own claims. They never
-  // fill llm_score / group_scores / criteria_scores, which only the audit sets.
-  const selfDims = s.self_audit_dimensions || {};
-
   return {
     id: s.bibkey,
     submission_id: s.id,
@@ -158,22 +154,19 @@ export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
     tier: "community_submitted",
     task: s.task || "",
     tags: ["community_submitted"],
-    llm_evaluated: Boolean(s.llm_evaluated),
     language_component: true,
-    items_released: Boolean(s.items_released),
-    data_access: s.data_access || (s.items_released ? "public" : "on_request"),
+    data_access: s.data_access || "not_stated",
     citations,
     cit_known: citations > 0,
     cpm,
     citation_score: citationScore,
-    audit_status: Object.keys(selfDims).length ? "self_audited" : "community_pending",
+    audit_status: "community_pending",
     llm_score: null,
     group_scores: null,
     criteria_scores: null,
     flags: [],
-    modalities: Array.isArray(s.modalities) ? s.modalities : ["text"],
-    self_audit_dimensions: selfDims,
-    submitted_by: s.submitted_by || (s.submitter_github ? `@${s.submitter_github}` : "Community"),
+    modalities: Array.isArray(s.modalities) ? s.modalities : [],
+    submitted_by: s.submitted_by || "Community",
     submitter_github: s.submitter_github || "",
     doi_meta: s.doi_meta || {},
     status: s.status || "pending",
@@ -252,12 +245,9 @@ function submissionRow(payload, uid, suffix = "") {
     role: payload.role || "benchmark 或挑战赛",
     task: payload.task || "",
     citations: payload.citations || 0,
-    modalities: payload.modalities || ["text"],
-    llm_evaluated: Boolean(payload.llm_evaluated),
-    items_released: Boolean(payload.items_released),
-    data_access: payload.data_access || "public",
+    modalities: payload.modalities || [],
+    data_access: payload.data_access || "not_stated",
     submitted_by: payload.submitted_by || "",
-    self_audit_dimensions: payload.self_audit_dimensions || {},
     doi_meta: payload.doi_meta || {},
     status: "pending",
   };

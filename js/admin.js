@@ -3,12 +3,12 @@
 
 import { RUBRIC_GROUPS, RUBRIC_CRITERIA } from "./rubric.js";
 import {
-  RECOMMEND_OPTIONS, ROLE_OPTIONS, optionLabel, evidenceStatus, describeRecords, mismatchFor, mismatches, exportColumns,
+  RECOMMEND_OPTIONS, ROLE_OPTIONS, SCOPE_QUESTIONS, SCOPE_OPTIONS, optionLabel, evidenceStatus, describeRecords, mismatchFor, mismatches, exportColumns,
 } from "./rating-form.js";
 import { adminListRatings, adminSetRatingHidden, deleteRating } from "./supabase-client.js";
 import { esc, showToast, toCsv, downloadText, paperUrl } from "./util.js";
 
-const A = { rows: null, error: "", loading: false, search: "", role: "all", status: "all", open: new Set(), sort: "updated" };
+const A = { rows: null, error: "", loading: null, search: "", role: "all", status: "all", open: new Set(), sort: "updated" };
 
 const STATUS_TEXT = {
   fully_reported: ["明确报告", "Fully reported"],
@@ -24,16 +24,38 @@ const day = s => String(s || "").slice(0, 10);
 const paperName = r => ctx.items.get(r.bibkey)?.name || r.bibkey;
 
 export async function loadAdminRatings(force = false) {
-  if (A.loading || (A.rows && !force)) return;
-  A.loading = true;
-  try {
-    A.rows = await adminListRatings();
-    A.error = "";
-  } catch (err) {
-    A.error = err.message || String(err);
-  } finally {
-    A.loading = false;
-  }
+  if (A.rows && !force) return;
+  A.loading ||= adminListRatings()
+    .then(rows => { A.rows = rows; A.error = ""; }, err => { A.error = err.message || String(err); })
+    .finally(() => { A.loading = null; });
+  await A.loading;
+}
+
+export function searchRatings(text) { A.search = text; A.role = "all"; A.status = "all"; }
+
+// Answers to the scope check of a paper added by its rater, e.g. "Test items ...? No"
+function scopeHTML(scope, lang, all = false) {
+  const zh = lang === "zh";
+  const rows = SCOPE_QUESTIONS.filter(q => scope?.[q.key] && (all || scope[q.key] !== "yes"));
+  return rows.map(q => `<div class="admin-rec${scope[q.key] === "yes" ? "" : " warn"}"><span>${esc(zh ? q.zh : q.en)}</span> <b>${esc(optionLabel(SCOPE_OPTIONS, scope[q.key], lang))}</b></div>`).join("");
+}
+
+// "Submissions" tab: under each paper, the scores it already has, so they can inform the decision
+export async function fillSubmissionRatings(root, lang, onView) {
+  const zh = lang === "zh";
+  await loadAdminRatings();
+  if (!A.rows) return;
+  root.querySelectorAll("[data-sub-rating]").forEach(el => {
+    const rows = A.rows.filter(r => r.bibkey === el.dataset.subRating);
+    el.innerHTML = rows.length ? rows.map(r => {
+      const scope = r.answers?.scope;
+      const open = scopeHTML(scope, lang);
+      return `<div class="mod-rating-row"><b>${esc(r.reviewer)}</b> ${zh ? "评分" : "rated"} <b>${r.overall.toFixed(1)}</b> / 100 · ${zh ? "推荐" : "recommendation"} ${r.recommend} / 5
+        <button type="button" class="btn-link" data-view-rating="${esc(r.bibkey)}">${zh ? "查看评分" : "View rating"}</button>
+        ${scope ? open || `<div class="admin-rec">${zh ? "收录确认：4 项都是“是”" : "Scope check: all four “Yes”"}</div>` : ""}</div>`;
+    }).join("") : `<span class="small-muted">${zh ? "还没有人打分" : "Not scored yet"}</span>`;
+  });
+  root.querySelectorAll("[data-view-rating]").forEach(b => b.addEventListener("click", () => onView(b.dataset.viewRating)));
 }
 
 export function resetAdmin() { A.rows = null; A.open.clear(); }
@@ -117,7 +139,9 @@ function drawTable() {
       const mis = mismatches(r.answers || {});
       const open = A.open.has(r.id);
       return `<tr class="${r.hidden ? "is-hidden" : ""}">
-        <td><button type="button" class="bench-name-link" data-open-bib="${esc(r.bibkey)}">${esc(paperName(r))}</button>
+        <td>${["pending", "rejected"].includes(ctx.items.get(r.bibkey)?.status)
+          ? `${esc(paperName(r))} <span class="pill pill-amber">${ctx.items.get(r.bibkey).status === "pending" ? T("论文待审核", "Paper pending") : T("论文未通过", "Paper rejected")}</span>`
+          : `<button type="button" class="bench-name-link" data-open-bib="${esc(r.bibkey)}">${esc(paperName(r))}</button>`}
           ${r.hidden ? `<span class="pill pill-rose">${T("已隐藏", "Hidden")}</span>` : ""}
           ${mis.length ? `<span class="pill pill-amber" title="${T("分数与记录不一致", "Score and records disagree")}">${T("待核对", "Check")} ${mis.join(" ")}</span>` : ""}</td>
         <td>${esc(r.reviewer)}</td><td>${ghLink(r.github_username)}</td><td>${esc(optionLabel(ROLE_OPTIONS, r.role, ctx.lang))}</td>
@@ -137,6 +161,7 @@ function detailHTML(r) {
       ${r.concern ? `<p><b>${T("最大的顾虑", "Main concern")}</b> ${esc(r.concern)}</p>` : ""}
       ${r.track ? `<p><b>${T("所评测试集", "Test set assessed")}</b> ${esc(r.track)}</p>` : ""}
       ${r.note ? `<p><b>${T("备注", "Notes")}</b> ${esc(r.note)}</p>` : ""}
+      ${r.answers?.scope ? `<div><b>${T("收录确认", "Scope check")}</b>${scopeHTML(r.answers.scope, ctx.lang, true)}</div>` : ""}
       <p class="small-muted">${T("首次提交", "First submitted")} ${day(r.created_at)} · ${T("规则版本", "Form")} ${esc(r.form_version)}</p>
     </div>
     ${RUBRIC_GROUPS.map(g => `<h4 class="admin-detail-group">${T(g.zh, g.en)} ${r.group_scores[g.code].toFixed(0)}%</h4>
@@ -206,6 +231,7 @@ export function ratingsToRows(rows, lang, itemsMap) {
     [zh ? "首次提交" : "First submitted", r => r.created_at],
     [zh ? "最后修改" : "Last updated", r => r.updated_at],
     [zh ? "规则版本" : "Form version", r => r.form_version],
+    ...SCOPE_QUESTIONS.map(q => [`${zh ? "收录确认" : "Scope check"} | ${zh ? q.zh : q.en}`, r => r.answers?.scope?.[q.key] ? optionLabel(SCOPE_OPTIONS, r.answers.scope[q.key], lang) : ""]),
   ];
   return [cols.map(c => c[0]), ...rows.map(r => cols.map(c => c[1](r)))];
 }
@@ -239,7 +265,7 @@ export async function renderRatersTab(el, context, showRatingsOf) {
       <td class="admin-actions"><button type="button" class="btn btn-xs btn-secondary" data-gh="${esc(gh)}">${T("查看评分", "View ratings")}</button></td></tr>`).join("")}</tbody></table></div>`
     : `<div class="chart-card"><p class="small-muted">${T("还没有人提交评分。", "No ratings yet.")}</p></div>`);
   host.querySelectorAll("[data-gh]").forEach(b => b.addEventListener("click", () => {
-    A.search = b.dataset.gh; A.role = "all"; A.status = "all";
+    searchRatings(b.dataset.gh);
     showRatingsOf();
   }));
 }

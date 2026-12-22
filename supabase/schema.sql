@@ -160,11 +160,11 @@ create table if not exists public.submissions (
   task text not null default '' check (char_length(task) <= 1000),
   citations int not null default 0 check (citations >= 0),
   modalities jsonb not null default '["text"]'::jsonb,
-  llm_evaluated boolean not null default true,
-  items_released boolean not null default true,
+  llm_evaluated boolean not null default true,    -- no longer asked or filled in (since 2026-12-23)
+  items_released boolean not null default true,   -- same
   data_access text not null default 'public',
   submitted_by text not null default '',
-  self_audit_dimensions jsonb not null default '{}'::jsonb,
+  self_audit_dimensions jsonb not null default '{}'::jsonb,   -- same; submitters now score in ratings.sql
   llm_score numeric(4,1),
   domain_scores jsonb,
   n_scored_dims int not null default 0,
@@ -218,7 +218,6 @@ begin
   new.created_at := now();
   new.status := 'pending';
   -- Audit scores come only from the project's own LLM audit, never from a client.
-  -- A submitter's self-checklist stays in self_audit_dimensions and is not scored.
   new.llm_score := null;
   new.domain_scores := null;
   new.n_scored_dims := 0;

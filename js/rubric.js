@@ -396,26 +396,6 @@ export const RUBRIC_CRITERIA = [
   },
 ];
 
-// One-line summary of the full-mark condition, used by the self-checklist.
-export const RUBRIC_BRIEF = {
-  C1: ["给出下载链接、写明含数据的代码库、申请途径或评测平台", "Download link, repository stated to hold the data, application route or evaluation platform"],
-  C2: ["答案公开或有评测平台，并且测试集固定且可定位", "Answers public or behind an evaluation platform; test set fixed and locatable"],
-  C3: ["公开评测代码或工具，或评测平台写明了计算细节", "Evaluation code or tool released, or a platform with stated calculation details"],
-  C4: ["写明数据许可；含患者数据时另写伦理审批与去标识化", "Data license stated; for patient data, also ethics approval and de-identification"],
-  C5: ["有持久存放，并有维护安排", "Persistent storage and a maintenance arrangement"],
-  C6: ["答案来自可靠来源（病理、测量、医学专业人员、权威考试等）", "Answers from a reliable source (pathology, measurement, medical professionals, authoritative exams, …)"],
-  C7: ["参考标准的误差经过控制或评估（如双人标注并报告一致性）", "Reference standard errors controlled or assessed (e.g., two annotators with reported agreement)"],
-  C8: ["医学专业人员编写、标注或核验了大部分测试内容", "Medical professionals wrote, annotated or verified most of the test content"],
-  C9: ["评分方法适合任务；开放输出的评分经专家验证", "Scoring suits the task; scoring of open outputs validated against experts"],
-  C10: ["测试数据与训练数据隔离，或做了写清楚的重叠检查", "Test data isolated from training data, or a clearly described overlap check"],
-  C11: ["有分数反映临床用途的直接证据", "Direct evidence that scores reflect the claimed clinical use"],
-  C12: ["主要结果附置信区间或统计检验", "Main results with confidence intervals or statistical tests"],
-  C13: ["关键设置齐全，并报告了随机性控制", "Complete key settings and randomness control"],
-  C14: ["写明测试集规模、来源与选样、与任务相关的分布", "Test set size, sample source and selection, and task-relevant distribution reported"],
-  C15: ["做了至少两类：分层结果、稳健性检验、错误分析", "At least two of: stratified results, robustness testing, error analysis"],
-  C16: ["至少三种方法，并有参照", "Three or more methods and a reference point"],
-};
-
 // Flags are worked out by program, outside the scoring form, and do not enter the total.
 export const AUDIT_FLAGS = {
   not_obtainable: ["不可获取", "Not obtainable"],

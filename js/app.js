@@ -1,4 +1,4 @@
-import { DIRECTIONS, IMAGING_DOMAINS, UI_TEXT } from "./i18n.js";
+import { DIRECTIONS, IMAGING_DOMAINS, MODALITIES, modalityLabel, UI_TEXT } from "./i18n.js";
 import { computeHumanStats, normalizeWeights, computeTotalScore, buildRecommendationReasons, pickTopRecommendations } from "./scoring.js";
 import { renderYearlyTrendSVG, renderCategoryBarsHTML, renderQuadrantScatterSVG, renderDimensionHealthHTML } from "./charts.js";
 import {
@@ -15,17 +15,18 @@ import {
   moderateSubmissions,
   deleteSubmissionById,
 } from "./supabase-client.js";
-import { RUBRIC_GROUPS, RUBRIC_CRITERIA, RUBRIC_SCHEMA, RUBRIC_DATE, RUBRIC_BRIEF, AUDIT_FLAGS, EVIDENCE_STATUS, EVIDENCE_STATUS_FULL, SHORTLIST_BLOCKING_FLAGS } from "./rubric.js";
+import { RUBRIC_GROUPS, RUBRIC_CRITERIA, RUBRIC_SCHEMA, RUBRIC_DATE, AUDIT_FLAGS, EVIDENCE_STATUS, EVIDENCE_STATUS_FULL, SHORTLIST_BLOCKING_FLAGS } from "./rubric.js";
 import { ROLE_OPTIONS, optionLabel } from "./rating-form.js";
-import { renderRatingsTab, renderRatersTab, resetAdmin } from "./admin.js";
+import { renderRatingsTab, renderRatersTab, fillSubmissionRatings, searchRatings, resetAdmin } from "./admin.js";
 import { renderBatchTab } from "./batch-import.js";
 import { loadCatalog, applyLive, citationCreditHTML, drawerCitationHTML, renderCitationsTab } from "./citations.js";
 import { esc, safeHttpUrl, doiToUrl, paperUrl, showToast, csvCell, downloadText } from "./util.js";
-import { verifyPaperIdentifier, findDuplicateInCatalog, parsePaperIdentifier } from "./verifier.js";
+import { verifyPaperIdentifier, buildDuplicateIndex, findDuplicateInCatalog, parsePaperIdentifier } from "./verifier.js";
 
 const LOCAL_STORAGE_KEY = "medbench_atlas_community_v1";
 const UI_KEY = "medbench_ui";              // language and theme carried to rate.html and back, this tab only
 const RETURN_KEY = "medbench_rate_return"; // set by rate.html before sign-in
+const NAME_KEY = "medbench_rater";         // name and role typed last time, shared with rate.html
 
 const WEIGHT_PRESETS = {
   balanced:  { llm: 45, human: 35, cit: 20 },
@@ -45,6 +46,7 @@ const state = {
   ratingsByBib: {},      // { bibkey: Rating[] }
   submittedItems: [],    // Publicly visible approved / local benchmarks
   allSubmissions: [],    // All submissions visible to current user/admin in Supabase mode
+  mySubsOpen: false,     // "My Submitted Benchmarks" shows all papers instead of six
   adminTab: "ratings",   // "ratings" | "raters" | "submissions" | "batch" | "citations"
   modFilter: "pending",  // "pending" | "approved" | "rejected" | "all"
   modSelected: new Set(), // submission ids ticked for a bulk decision
@@ -135,7 +137,6 @@ function venueYear(item, maxLen = 200) {
 function auditBadgeHTML(status) {
   const isZh = state.lang === "zh";
   if (status === "audited") return `<span class="pill pill-teal">${isZh ? "已审计" : "Audited"}</span>`;
-  if (status === "self_audited") return `<span class="pill">${isZh ? "投稿者自评" : "Self-reported"}</span>`;
   if (status === "community_pending") return `<span class="pill">${isZh ? "未审计" : "Not audited"}</span>`;
   return `<span class="pill">${isZh ? "仅筛选" : "Screened"}</span>`;
 }
@@ -260,10 +261,9 @@ async function initData() {
 
 // Community items saved by older versions carried the submitter's self-score as llm_score.
 function withoutSelfReportedScores(item) {
-  const hasSelf = Object.keys(item.self_audit_dimensions || {}).length > 0;
   return {
     ...item,
-    audit_status: hasSelf ? "self_audited" : "community_pending",
+    audit_status: "community_pending",
     llm_score: null,
     group_scores: null,
     criteria_scores: null,
@@ -337,7 +337,7 @@ function filterItems(enriched) {
     if (f.imaging !== "all" && item.imaging_domain !== f.imaging) return false;
     if (f.year !== "all" && String(item.year) !== f.year) return false;
     if (q) {
-      const hay = `${item.name} ${item.title} ${item.venue} ${item.venue_full || ""} ${item.authors || ""} ${item.bibkey} ${item.task} ${item.resource_desc || ""} ${directionLabel(item)} ${(item.modalities || []).join(" ")}`.toLowerCase();
+      const hay = `${item.name} ${item.title} ${item.venue} ${item.venue_full || ""} ${item.authors || ""} ${item.bibkey} ${item.task} ${item.resource_desc || ""} ${directionLabel(item)} ${(item.modalities || []).map(k => `${modalityLabel(k, "en")} ${modalityLabel(k, "zh")}`).join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -919,7 +919,7 @@ function renderMethodology() {
 
 function renderAll() {
   applyI18n();
-  renderSelfAuditGrid();
+  renderModalityOptions();
   renderAuthUI();
   renderStoragePill();
   renderFooterStats();
@@ -1033,7 +1033,12 @@ function renderMySubmissionsBanner() {
     banner.classList.add("hidden");
     return;
   }
-  const mine = state.allSubmissions.filter(s => s.user_id === state.auth.user.id && s.status !== "approved");
+  const rated = s => (state.ratingsByBib[s.bibkey] || []).some(r => r.is_mine);
+  // Papers still to be scored come first and stay listed after approval (not for admins, who import in bulk)
+  const toScore = s => s.status !== "rejected" && !rated(s);
+  const mine = state.allSubmissions
+    .filter(s => s.user_id === state.auth.user.id && (s.status !== "approved" || (!state.auth.isAdmin && toScore(s))))
+    .sort((a, b) => toScore(b) - toScore(a));
   if (!mine.length) {
     banner.classList.add("hidden");
     return;
@@ -1044,17 +1049,24 @@ function renderMySubmissionsBanner() {
     <div>
       <strong>${isZh ? "我的投稿审核状态" : "My Submitted Benchmarks"}</strong>
       <div class="my-sub-list">
-        ${mine.slice(0, 6).map(m => {
+        ${mine.slice(0, state.mySubsOpen ? mine.length : 6).map(m => {
           const stBadge = m.status === "pending"
             ? `<span class="pill pill-amber">${isZh ? "待审核 Pending" : "Pending"}</span>`
+            : m.status === "approved"
+            ? `<span class="pill pill-emerald">${isZh ? "已通过" : "Approved"}</span>`
             : `<span class="pill pill-rose">${isZh ? "未通过 Rejected" : "Rejected"}</span>`;
+          const rate = m.status === "rejected" ? "" : `<button type="button" class="btn-link" data-rate-bib="${esc(m.bibkey)}">${rated(m) ? (isZh ? "修改评分" : "Edit rating") : (isZh ? "去打分" : "Score")}</button>`;
           const note = m.review_note ? ` — ${esc(m.review_note)}` : "";
-          return `<span class="pill">${esc(m.name)} ${stBadge}${note}</span>`;
-        }).join("")}${mine.length > 6 ? `<span class="pill">${isZh ? `另有 ${mine.length - 6} 篇` : `${mine.length - 6} more`}</span>` : ""}
+          return `<span class="pill">${esc(m.name)} ${stBadge}${note} ${rate}</span>`;
+        }).join("")}${mine.length > 6 ? `<button type="button" class="btn-link" id="btn-my-subs">${state.mySubsOpen ? (isZh ? "收起" : "Show less") : (isZh ? `显示另外 ${mine.length - 6} 篇` : `Show ${mine.length - 6} more`)}</button>` : ""}
       </div>
     </div>
     ${state.auth.isAdmin ? `<button type="button" class="btn btn-xs btn-secondary" id="btn-jump-mod">${isZh ? "前往审核队列 →" : "Open Moderation →"}</button>` : ""}
   `;
+  document.getElementById("btn-my-subs")?.addEventListener("click", () => {
+    state.mySubsOpen = !state.mySubsOpen;
+    renderMySubmissionsBanner();
+  });
   document.getElementById("btn-jump-mod")?.addEventListener("click", () => {
     state.view = "moderation";
     state.adminTab = "submissions";
@@ -1062,19 +1074,6 @@ function renderMySubmissionsBanner() {
     document.querySelectorAll(".view-section").forEach(sec => sec.classList.toggle("active", sec.id === "view-moderation"));
     renderAll();
   });
-}
-
-function selfChecklistSummary(dims) {
-  const vals = Object.values(dims || {});
-  return vals.length ? { yes: vals.filter(v => v === 2).length, total: vals.length } : null;
-}
-
-// Labels for a submitter's ticks; keys from an older checklist are shown as they are
-function selfChecklistPills(dims) {
-  return Object.entries(dims || {}).map(([k, v]) => {
-    const name = /^C\d+$/.test(k) ? `${k} · ${criterionLabel(k)}` : k;
-    return `<span class="score-pill ${v === 2 ? "sp-2" : "sp-na"}">${esc(name)}${v === 2 ? " ✓" : ""}</span>`;
-  }).join(" ");
 }
 
 function renderModerationView() {
@@ -1102,7 +1101,7 @@ function renderModerationView() {
   const panel = document.getElementById("admin-panel");
   const ctx = {
     lang: state.lang,
-    items: new Map([...state.baseItems, ...state.submittedItems].map(x => [x.bibkey, x])),
+    items: new Map([...state.baseItems, ...state.allSubmissions].map(x => [x.bibkey, x])),
     onChange: async () => { await refreshSupabaseData(); renderAll(); },
   };
   if (state.adminTab === "ratings") renderRatingsTab(panel, ctx);
@@ -1130,6 +1129,9 @@ function renderSubmissionsTab(host) {
   const cntApproved = subs.filter(s => s.status === "approved").length;
   const cntRejected = subs.filter(s => s.status === "rejected").length;
   const visible = state.modFilter === "all" ? subs : subs.filter(s => s.status === state.modFilter);
+  // Submitters cannot see each other's pending papers, so two people may add the same one.
+  // Oldest pending first: only the later copies are marked.
+  const known = buildDuplicateIndex([...state.baseItems, ...state.submittedItems, ...subs.filter(s => s.status === "pending").reverse()]);
   for (const id of state.modSelected) if (!visible.some(s => s.submission_id === id)) state.modSelected.delete(id);
 
   host.innerHTML = `
@@ -1167,7 +1169,8 @@ function renderSubmissionsTab(host) {
           ? `<span class="pill pill-rose">Rejected</span>`
           : `<span class="pill pill-amber">Pending Review</span>`;
         const repoUrl = safeHttpUrl(s.repo_url);
-        const selfRate = selfChecklistSummary(s.self_audit_dimensions);
+        const hit = s.status === "pending" ? known.find({ doi: s.doi, title: s.title })?.item : null;
+        const dup = hit && hit.bibkey !== s.bibkey ? hit : null;
         // doi_meta comes from the submitter's browser, so it is only a hint for the admin.
         const verifyPill = s.doi_meta?.source
           ? `<span class="pill pill-amber">${isZh ? `投稿者端查到（${esc(s.doi_meta.source)}），请点链接复核` : `Found by submitter (${esc(s.doi_meta.source)}), please re-check`}</span>`
@@ -1183,7 +1186,7 @@ function renderSubmissionsTab(host) {
                   ${stPill}
                   ${verifyPill}
                   <span class="pill">${esc(catLabel(s.category))}</span>
-                  ${selfRate ? `<span class="pill">${isZh ? `投稿者自评 ${selfRate.yes}/${selfRate.total} 项` : `Self-checklist ${selfRate.yes}/${selfRate.total}`}</span>` : ""}
+                  ${dup ? `<span class="pill pill-rose">${isZh ? "疑似重复：" : "Possible duplicate of "}${esc(dup.name)}${dup.status === "pending" ? (isZh ? "（待审核）" : " (pending)") : ""}</span>` : ""}
                 </div>
                 <div style="font-size:13px;color:var(--ink-secondary);margin-top:4px;">${esc(s.title)}</div>
                 <div style="font-size:12px;color:var(--ink-muted);margin-top:4px;display:flex;gap:10px;flex-wrap:wrap;">
@@ -1197,6 +1200,8 @@ function renderSubmissionsTab(host) {
               <div class="mono" style="font-size:12px;color:var(--ink-muted);">${s.citations} citations ${isZh ? "（投稿者填写）" : "(self-reported)"}</div>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--ink-secondary);background:var(--bg-subtle);padding:8px 11px;border-radius:7px;">${esc(s.task || "—")}</p>
+            ${s.modalities.length ? `<p class="small-muted">${isZh ? "模态：" : "Modalities: "}${esc(s.modalities.map(k => modalityLabel(k, state.lang)).join(isZh ? "、" : ", "))}</p>` : ""}
+            <div class="mod-rating" data-sub-rating="${esc(s.bibkey)}"></div>
             <div class="mod-card-actions">
               <input type="text" class="mod-note-input" placeholder="${isZh ? "审核备注（可选，拒绝时建议写明原因）" : "Review note (optional)"}" value="${esc(s.review_note || "")}" />
               ${s.status !== "approved" ? `<button type="button" class="btn btn-xs btn-primary" data-mod-action="approved" data-id="${esc(s.submission_id)}">${isZh ? "通过并上线" : "Approve"}</button>` : ""}
@@ -1208,6 +1213,12 @@ function renderSubmissionsTab(host) {
       }).join("") : `<div class="chart-card"><p class="small-muted">${isZh ? "当前队列暂无投稿记录。" : "No submissions in this queue."}</p></div>`}
     </div>
   `;
+
+  fillSubmissionRatings(host, state.lang, bibkey => {
+    searchRatings(bibkey);
+    state.adminTab = "ratings";
+    renderModerationView();
+  });
 
   const syncBulk = () => {
     const n = state.modSelected.size;
@@ -1364,14 +1375,6 @@ function renderDrawerContent(item) {
       <div class="drawer-section">
         <h3 class="drawer-section-title">${isZh ? "16 条标准逐条得分与论文原文摘录" : "Scores and Paper Quotes for All 16 Criteria"}</h3>
         ${groupLists}
-      </div>
-    `;
-  } else if (item.audit_status === "self_audited") {
-    const dimPills = selfChecklistPills(item.self_audit_dimensions);
-    auditSectionHTML = `
-      <div class="drawer-section">
-        <h3 class="drawer-section-title">${isZh ? "投稿者自评清单（未经核验，不计入任何分数）" : "Submitter's Own Checklist (unverified, not scored)"}</h3>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">${dimPills}</div>
       </div>
     `;
   } else if (item.tier === "community_submitted") {
@@ -1597,50 +1600,35 @@ function closeCompareModal() {
 }
 
 // ==================== Submit New Benchmark Modal ====================
-// Self-checklist: one box per criterion, re-rendered on language change with ticks kept
-function renderSelfAuditGrid() {
-  const host = document.getElementById("self-audit-grid");
-  if (!host) return;
+// Re-rendered on language change with ticks kept
+function renderModalityOptions() {
+  const host = document.getElementById("sub-modalities");
+  const zh = state.lang === "zh";
+  const on = new Set([...host.querySelectorAll("input:checked")].map(b => b.value));
+  host.innerHTML = MODALITIES.map(o => `
+    <label><input type="checkbox" value="${o.key}" ${on.has(o.key) ? "checked" : ""} /><span><b>${esc(zh ? o.zh : o.en)}</b> ${esc(zh ? o.egZh : o.egEn)}</span></label>`).join("");
+}
+
+// The paper is already here: say so, and offer to score it instead
+function showDuplicate(dup) {
   const isZh = state.lang === "zh";
-  const checked = new Set([...host.querySelectorAll("input[data-dim]:checked")].map(b => b.getAttribute("data-dim")));
-  host.innerHTML = RUBRIC_GROUPS.map(g => `
-    <div class="self-audit-group">${esc(isZh ? g.zh : g.en)}</div>
-    ${g.ids.map(id => `
-      <label class="audit-check-item"><input type="checkbox" data-dim="${id}" ${checked.has(id) ? "checked" : ""} /><div><strong>${id} · ${esc(criterionLabel(id))}</strong><span>${esc(isZh ? RUBRIC_BRIEF[id][0] : RUBRIC_BRIEF[id][1])}</span></div></label>
-    `).join("")}
-  `).join("");
+  const banner = document.getElementById("doi-verify-banner");
+  const it = dup.item;
+  banner.className = "verify-banner err";
+  banner.innerHTML = `${isZh ? `库里已有这篇：「${esc(it.name)}」${it.status === "pending" ? "（待审核）" : ""}，不用重复提交。` : `Already here: “${esc(it.name)}”${it.status === "pending" ? " (pending review)" : ""}. No need to submit it again.`}
+    ${it.status === "rejected" || state.backendMode !== "supabase" ? "" : `<button type="button" class="btn btn-xs btn-secondary" data-rate-bib="${esc(it.bibkey)}">${isZh ? "直接给它打分" : "Score it instead"}</button>`}`;
 }
 
-function computeSelfAuditDraft() {
-  const checkedDims = {};
-  const boxes = document.querySelectorAll("#self-audit-grid input[type='checkbox']");
-  boxes.forEach(b => {
-    const dim = b.getAttribute("data-dim");
-    checkedDims[dim] = b.checked ? 2 : 0;
-  });
-  const vals = Object.values(checkedDims);
-  const overall = Math.round((100 * vals.reduce((a, b) => a + b, 0)) / (2 * vals.length) * 10) / 10;
-  return { overall, checkedDims };
+function resetSubmitForm() {
+  document.getElementById("submit-form").reset();
+  document.querySelectorAll("#sub-modalities input").forEach(b => { b.checked = false; });
 }
 
-function updateSelfAuditPreview() {
-  const { overall } = computeSelfAuditDraft();
-  document.getElementById("self-audit-preview-score").textContent = `${overall.toFixed(1)} / 100`;
-}
-
-function setSubmitStep(step) {
-  document.querySelectorAll(".form-tab").forEach(btn => btn.classList.toggle("active", btn.getAttribute("data-step") === String(step)));
-  document.getElementById("submit-step-1").classList.toggle("active", step === 1);
-  document.getElementById("submit-step-2").classList.toggle("active", step === 2);
-  if (step === 2) {
-    state.selfChecklistSeen = true;
-    updateSelfAuditPreview();
-  }
+function lastRater() {
+  try { return JSON.parse(localStorage.getItem(NAME_KEY)) || {}; } catch { return {}; }
 }
 
 function openSubmitModal() {
-  setSubmitStep(1);
-  state.selfChecklistSeen = false;
   state.submitVerifyState = { doiVerified: false, doiMeta: {}, duplicate: null };
   const banner = document.getElementById("doi-verify-banner");
   if (banner) {
@@ -1653,8 +1641,8 @@ function openSubmitModal() {
   if (state.backendMode === "supabase") {
     if (subTitleEl) {
       subTitleEl.textContent = isZh
-        ? "为防垃圾信息，投稿将先进入「待审核队列」，管理员在审核通过后即公开展示于排行榜。"
-        : "Submissions enter the moderation queue first and become public once approved by an admin.";
+        ? "补充一篇还没收录的论文。保存后可以马上打分，不用等审核；管理员审核通过后，论文和评分才会公开显示。"
+        : "Add a paper that is not in the list yet. You can score it right after saving; the paper and your rating appear on the site once an admin approves it.";
     }
     if (!state.auth.user) {
       authGate.classList.remove("hidden");
@@ -1668,13 +1656,16 @@ function openSubmitModal() {
     } else {
       authGate.classList.add("hidden");
       const authorInp = document.getElementById("sub-author");
-      if (authorInp && !authorInp.value && state.auth.profile?.github_username) {
-        authorInp.value = `@${state.auth.profile.github_username}`;
-      }
+      if (authorInp && !authorInp.value) authorInp.value = lastRater().reviewer || "";
     }
   } else {
     authGate.classList.add("hidden");
   }
+
+  // Scoring needs the online database
+  const canScore = state.backendMode === "supabase";
+  document.getElementById("btn-submit-rate").classList.toggle("hidden", !canScore);
+  document.querySelector("#submit-form .step-line").classList.toggle("hidden", !canScore);
 
   if (state.filters.category !== "ALL") {
     document.getElementById("sub-category").value = state.filters.category;
@@ -1696,9 +1687,6 @@ function buildSubmissionPayload() {
   const maxCit = state.meta?.max_citations || 7472;
   const cNorm = Math.round((100 * Math.log10(1 + citations) / Math.log10(1 + maxCit)) * 10) / 10;
 
-  // Some boxes are pre-checked, so only record the checklist if the submitter opened it.
-  const selfAudit = state.selfChecklistSeen ? computeSelfAuditDraft() : null;
-
   return {
     name: String(fd.get("name") || "").trim(),
     title: String(fd.get("title") || "").trim(),
@@ -1712,16 +1700,13 @@ function buildSubmissionPayload() {
     submitted_by: String(fd.get("submitted_by") || "").trim() || "Community Contributor",
     citations,
     citation_score: cNorm,
-    modalities: modalities.length ? modalities : ["text"],
-    llm_evaluated: document.getElementById("sub-llm-eval").checked,
-    items_released: document.getElementById("sub-released").checked,
-    data_access: document.getElementById("sub-released").checked ? "public" : "on_request",
+    modalities,
+    data_access: "not_stated",
     tier: "community_submitted",
     llm_score: null,
     group_scores: null,
     criteria_scores: null,
     flags: [],
-    self_audit_dimensions: selfAudit ? selfAudit.checkedDims : {},
   };
 }
 
@@ -1945,23 +1930,11 @@ function bindEvents() {
   document.getElementById("submit-backdrop").addEventListener("click", (e) => {
     if (e.target.id === "submit-backdrop") closeSubmitModal();
   });
-  document.querySelectorAll(".form-tab").forEach(btn => {
-    btn.addEventListener("click", () => setSubmitStep(Number(btn.getAttribute("data-step"))));
-  });
-  document.getElementById("btn-next-step").addEventListener("click", () => setSubmitStep(2));
-  document.getElementById("btn-prev-step").addEventListener("click", () => setSubmitStep(1));
-  document.getElementById("self-audit-grid").addEventListener("change", updateSelfAuditPreview);
-
-  document.getElementById("btn-export-draft").addEventListener("click", () => {
-    const payload = buildSubmissionPayload();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${(payload.name || "benchmark").toLowerCase().replace(/[^a-z0-9]+/g, "_")}_submission.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast(state.lang === "zh" ? "已导出 Benchmark 审计 JSON" : "Exported benchmark JSON");
+  let scoreNext = true;   // false: "Save, score later"
+  document.getElementById("btn-submit-later").addEventListener("click", () => {
+    scoreNext = false;
+    document.getElementById("submit-form").requestSubmit();
+    scoreNext = true;
   });
 
   document.getElementById("btn-verify-doi")?.addEventListener("click", async () => {
@@ -1988,10 +1961,7 @@ function bindEvents() {
 
     if (result.duplicate) {
       state.submitVerifyState = { doiVerified: Boolean(result.ok), doiMeta: result.metadata || {}, duplicate: result.duplicate };
-      banner.className = "verify-banner err";
-      banner.textContent = isZh
-        ? `疑似重复收录：库中已存在「${result.duplicate.item.name}」(${result.duplicate.item.bibkey})，匹配依据：${result.duplicate.reason}`
-        : `Possible duplicate: "${result.duplicate.item.name}" (${result.duplicate.item.bibkey}) matched by ${result.duplicate.reason}.`;
+      showDuplicate(result.duplicate);
       return;
     }
 
@@ -2027,8 +1997,11 @@ function bindEvents() {
     }
   });
 
+  let submitting = false;
   document.getElementById("submit-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const rateNext = scoreNext;
+    if (submitting) return;
     const isZh = state.lang === "zh";
     if (state.backendMode === "supabase" && !state.auth.user) {
       showToast(isZh ? "请先使用 GitHub 登录再提交 Benchmark" : "Please sign in with GitHub first");
@@ -2037,13 +2010,17 @@ function bindEvents() {
 
     const payload = buildSubmissionPayload();
     if (!payload.name || !payload.title) {
-      setSubmitStep(1);
       showToast(isZh ? "请填写 Benchmark 名称与论文标题" : "Please enter Benchmark Name and Paper Title");
       return;
     }
 
+    if (!payload.modalities.length) {
+      showToast(isZh ? "请至少选一种模态" : "Choose at least one modality");
+      document.querySelector("#sub-modalities input").focus();
+      return;
+    }
+
     if (payload.repo_url && !safeHttpUrl(payload.repo_url)) {
-      setSubmitStep(1);
       showToast(isZh ? "仓库链接必须以 http:// 或 https:// 开头" : "Repository link must start with http:// or https://");
       return;
     }
@@ -2058,21 +2035,16 @@ function bindEvents() {
       name: payload.name,
     });
     if (dup) {
-      setSubmitStep(1);
-      const banner = document.getElementById("doi-verify-banner");
-      if (banner) {
-        banner.className = "verify-banner err";
-        banner.textContent = isZh
-          ? `禁止重复提交：库中已存在「${dup.item.name}」(${dup.item.bibkey})`
-          : `Duplicate blocked: "${dup.item.name}" (${dup.item.bibkey}) already exists.`;
-      }
+      showDuplicate(dup);
+      document.getElementById("doi-verify-banner").scrollIntoView({ block: "center" });
       showToast(isZh ? "检测到重复 Benchmark，请勿重复提交" : "Duplicate benchmark detected");
       return;
     }
 
     if (state.backendMode === "supabase") {
+      submitting = true;
       try {
-        await createPendingSubmission(
+        const saved = await createPendingSubmission(
           {
             ...payload,
             doi: parsedId.doi || payload.doi,
@@ -2084,13 +2056,18 @@ function bindEvents() {
           state.meta?.max_citations || 7472,
           state.meta?.max_cpm || 50
         );
+        const typedName = document.getElementById("sub-author").value.trim();
+        if (typedName) localStorage.setItem(NAME_KEY, JSON.stringify({ ...lastRater(), reviewer: typedName }));
+        resetSubmitForm();
+        if (rateNext) return openRatePage(saved.bibkey);
         closeSubmitModal();
-        document.getElementById("submit-form").reset();
         await refreshSupabaseData();
         renderAll();
-        showToast(isZh ? `「${payload.name}」已提交至审核队列！管理员通过后将公开上线。` : `"${payload.name}" submitted for admin review!`);
+        showToast(isZh ? `已保存「${payload.name}」，可以随时在“我的投稿”里打分。` : `Saved “${payload.name}”. Score it any time from “My Submitted Benchmarks”.`);
       } catch (err) {
         showToast(err.message || "Submission failed");
+      } finally {
+        submitting = false;
       }
       return;
     }
@@ -2103,7 +2080,7 @@ function bindEvents() {
       cpm: payload.citations,
       language_component: true,
       tags: ["community_submitted"],
-      audit_status: Object.keys(payload.self_audit_dimensions).length ? "self_audited" : "community_pending",
+      audit_status: "community_pending",
       quotes: { resource: payload.task, test_rule: "", reference: "", result: "" },
       ...payload,
     };
@@ -2126,7 +2103,7 @@ function bindEvents() {
     state.filters.category = createdItem.category;
     state.page = 1;
     closeSubmitModal();
-    document.getElementById("submit-form").reset();
+    resetSubmitForm();
     renderAll();
     openDrawer(createdItem.bibkey, false);
     showToast(isZh ? `已成功添加「${createdItem.name}」并展示于 ${createdItem.category} 方向！` : `Submitted "${createdItem.name}" to ${createdItem.category}!`);
@@ -2182,7 +2159,12 @@ async function boot() {
       sessionStorage.removeItem(RETURN_KEY);
       if (state.auth.user) return openRatePage(pendingRate);
     }
-    const open = new URLSearchParams(window.location.search).get("open"); // index.html?open=<bibkey>
+    const query = new URLSearchParams(window.location.search);
+    if (query.has("submit")) {                 // index.html?submit=1, from the rating page
+      window.history.replaceState({}, "", window.location.pathname);
+      openSubmitModal();
+    }
+    const open = query.get("open");            // index.html?open=<bibkey>
     if (open) {
       window.history.replaceState({}, "", window.location.pathname);
       openDrawer(open);

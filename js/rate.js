@@ -4,14 +4,14 @@
 import { DIRECTIONS, IMAGING_DOMAINS } from "./i18n.js";
 import { RUBRIC_GROUPS, RUBRIC_CRITERIA, RUBRIC_SCHEMA } from "./rubric.js";
 import {
-  RUBRIC_IDS, RECORDS, CASE_FILTERS, RECOMMEND_OPTIONS, ROLE_OPTIONS, STATUS_OPTIONS,
+  RUBRIC_IDS, RECORDS, CASE_FILTERS, RECOMMEND_OPTIONS, ROLE_OPTIONS, STATUS_OPTIONS, SCOPE_QUESTIONS, SCOPE_OPTIONS, scopeComplete,
   casesOf, rulesFor, visibleRecords, needsStatus, impliedStatus, missingFor, mismatchFor, mismatches,
   toggleTick, clean, hasScore, optionLabel,
 } from "./rating-form.js";
 import {
   isSupabaseConfigured, signInWithGitHub, loadAuthProfile, fetchRatings, fetchMyRating, saveRating, fetchSubmissions,
 } from "./supabase-client.js";
-import { esc, paperUrl, showToast } from "./util.js";
+import { esc, paperUrl, safeHttpUrl, showToast } from "./util.js";
 
 const RETURN_KEY = "medbench_rate_return";   // sign-in drops the query string, so the paper is kept here
 const UI_KEY = "medbench_ui";                // language and theme, for this browser tab only
@@ -19,12 +19,14 @@ const NAME_KEY = "medbench_rater";           // name and role typed last time
 
 const ui = { lang: "en", theme: "light", ...readJson(sessionStorage, UI_KEY) };
 const S = {
-  item: null, auth: { user: null }, others: [], mine: null, hidden: false,
+  bib: "", item: null, needLogin: false, auth: { user: null }, others: [], mine: null, hidden: false,
   form: null, showMissing: false, saving: false, result: null, openNotes: new Set(), error: "",
 };
 
 const T = (zh, en) => ui.lang === "zh" ? zh : en;
 const main = document.getElementById("rate-main");
+// A paper the rater (or another submitter, for admins) added that is still waiting for review
+const isNew = () => S.item?.status === "pending";
 
 function readJson(store, key) {
   try { return JSON.parse(store.getItem(key)) || {}; } catch { return {}; }
@@ -41,14 +43,14 @@ function emptyForm() {
   const last = readJson(localStorage, NAME_KEY);
   return {
     reviewer: last.reviewer || "", role: last.role || "", track: "", recommend: null, concern: "", locked: false,
-    answers: {}, cases: {}, note: "",
+    scope: {}, answers: {}, cases: {}, note: "",
   };
 }
 
 function formFromRating(r) {
   return {
     reviewer: r.reviewer, role: r.role, track: r.track || "", recommend: r.recommend, concern: r.concern, locked: true,
-    answers: r.answers || {}, cases: {}, note: r.note || "",
+    scope: r.answers?.scope || {}, answers: r.answers || {}, cases: {}, note: r.note || "",
   };
 }
 
@@ -61,6 +63,7 @@ function missingList() {
   const out = [];
   if (!f.reviewer.trim()) out.push({ anchor: "card-about", label: T("姓名", "Your name") });
   if (!f.role) out.push({ anchor: "card-about", label: T("身份", "Your role") });
+  if (isNew() && !scopeComplete(f.scope)) out.push({ anchor: "card-scope", label: T("收录确认", "Scope check") });
   if (!f.recommend) out.push({ anchor: "card-overall", label: T("推荐程度", "Recommendation") });
   if (!f.locked && f.recommend) out.push({ anchor: "card-overall", label: T("确认整体评价", "Confirm the overall rating") });
   if (f.locked) for (const id of RUBRIC_IDS) if (!isDone(id)) out.push({ anchor: `card-${id}`, label: id });
@@ -77,17 +80,13 @@ function render() {
   back.href = homeUrl();
   document.title = `${S.item ? `${T("打分", "Rate")} ${S.item.name}` : T("打分", "Rate a benchmark")} · MedBench Atlas`;
 
+  if (S.needLogin) { main.innerHTML = loginHTML(); return; }
   if (S.error || !S.item) {
     main.innerHTML = `<div class="chart-card"><p>${esc(S.error || T("加载中…", "Loading…"))}</p></div>`;
     return;
   }
   if (!S.auth.user) {
-    main.innerHTML = `${headHTML()}
-      <div class="auth-gate-box">
-        <span>${T("请先用 GitHub 登录再打分。每人对每个 benchmark 保留一份评分，提交后可以修改。你的 GitHub 用户名只有管理员能看到。",
-          "Please sign in with GitHub to rate. Each person keeps one rating per benchmark and can change it later. Your GitHub username is visible to admins only.")}</span>
-        <button type="button" class="btn btn-github" data-act="login">${T("GitHub 登录", "Sign in with GitHub")}</button>
-      </div>`;
+    main.innerHTML = headHTML() + loginHTML();
     return;
   }
   if (S.result) { main.innerHTML = headHTML() + resultHTML(); return; }
@@ -97,6 +96,7 @@ function render() {
       <nav class="rate-nav" id="rate-nav" aria-label="${T("打分进度", "Progress")}"></nav>
       <div class="rate-cards">
         ${aboutHTML()}
+        ${isNew() ? `<section class="rate-card" id="card-scope">${scopeHTML()}</section>` : ""}
         <section class="rate-card" id="card-overall">${overallHTML()}</section>
         ${S.form.locked ? criteriaHTML() : `<p class="rate-locked-note">${T("先填好并确认整体评价，C1–C16 才会打开。", "C1–C16 open once the overall rating is filled in and confirmed.")}</p>`}
       </div>
@@ -105,7 +105,14 @@ function render() {
   renderFinish();
 }
 
-const homeUrl = () => S.item ? `./index.html?open=${encodeURIComponent(S.item.bibkey)}` : "./index.html";
+const loginHTML = () => `
+  <div class="auth-gate-box">
+    <span>${T("请先用 GitHub 登录再打分。每人对每个 benchmark 保留一份评分，提交后可以修改。你的 GitHub 用户名只有管理员能看到。",
+      "Please sign in with GitHub to rate. Each person keeps one rating per benchmark and can change it later. Your GitHub username is visible to admins only.")}</span>
+    <button type="button" class="btn btn-github" data-act="login">${T("GitHub 登录", "Sign in with GitHub")}</button>
+  </div>`;
+
+const homeUrl = () => S.item && !isNew() ? `./index.html?open=${encodeURIComponent(S.item.bibkey)}` : "./index.html";
 
 function headHTML() {
   const it = S.item;
@@ -114,12 +121,17 @@ function headHTML() {
   const dom = IMAGING_DOMAINS.find(d => d.key === it.imaging_domain);
   const area = [dir, dom].filter(Boolean).map(d => T(d.zh, d.en)).join(" · ");
   const others = S.others.filter(r => !r.is_mine);
-  return `
+  const repo = safeHttpUrl(it.repo_url);
+  return `${isNew() ? `
+    <p class="step-line"><span>${T("第 1 步：论文信息 ✓", "Step 1: Paper ✓")} →</span> <b>${T("第 2 步：按 16 条标准打分", "Step 2: Score the 16 criteria")}</b></p>` : ""}
     <div class="page-banner rate-head">
       <h1 class="section-title">${T("打分：", "Rate: ")}${esc(it.name)}</h1>
       ${it.title && it.title !== it.name ? `<p class="section-subtitle">${esc(it.title)}</p>` : ""}
       <p class="rate-meta">${[esc(it.venue || ""), it.year && !(it.venue || "").includes(String(it.year)) ? it.year : "", esc(area),
-        url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(it.doi || (it.arxiv ? `arXiv:${it.arxiv}` : T("论文链接", "Paper")))} ↗</a>` : ""].filter(Boolean).join(" · ")}</p>
+        url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(it.doi || (it.arxiv ? `arXiv:${it.arxiv}` : T("论文链接", "Paper")))} ↗</a>` : "",
+        repo ? `<a href="${esc(repo)}" target="_blank" rel="noopener">${T("数据或代码", "Data or code")} ↗</a>` : ""].filter(Boolean).join(" · ")}</p>
+      ${isNew() && !S.result ? `<div class="verify-banner ok">${T("论文已保存，正在等管理员审核。你现在就可以打分；审核通过后，论文和你的评分会一起公开显示。",
+        "The paper is saved and waiting for an admin’s review. You can score it now; the paper and your rating appear on the site once it is approved.")}</div>` : ""}
       ${others.length ? `<p class="rate-others">${T("已经评过这篇的人：", "Already rated by: ")}${others.map(r =>
         `${esc(r.reviewer)} (${esc(optionLabel(ROLE_OPTIONS, r.role, ui.lang))}, ${esc(r.updated_at.slice(0, 10))})`).join(T("；", "; "))}</p>` : ""}
       ${S.hidden ? `<div class="verify-banner warn">${T("管理员隐藏了你的这份评分：它不公开显示，也不计入人工分。你仍然可以修改。", "An admin has hidden this rating: it is not shown publicly or counted. You can still edit it.")}</div>` : ""}
@@ -151,6 +163,19 @@ function aboutHTML() {
         <p class="small-muted">${T("论文含多个可单独选用的子测试集时，只评其中一个，并写明是哪一个。", "If the paper has several sub-test sets that can each be used on their own, assess only one and name it here.")}</p>
       </div>
     </section>`;
+}
+
+// New papers only: has it a place in this list? Comes before the overall rating, and is not scored.
+function scopeHTML() {
+  const { scope } = S.form;
+  return `
+    <h2 class="rate-card-title">${T("收录确认", "Scope check")}</h2>
+    <p class="rate-desc">${T("这篇论文还没有经过本项目的筛选。这 4 个问题不计分，供管理员审核时参考。", "This paper has not been through our screening yet. These four questions are not scored; they help the admin decide.")}</p>
+    ${SCOPE_QUESTIONS.map(q => `<fieldset class="rate-field${S.showMissing && !scope[q.key] ? " missing" : ""}"><legend class="rate-q">${esc(T(q.zh, q.en))}</legend>
+      ${SCOPE_OPTIONS.map(o => chip({ type: "radio", name: `scope-${q.key}`, value: o.value, checked: scope[q.key] === o.value, label: T(o.zh, o.en), data: `data-scope="${q.key}"` })).join("")}
+      ${q.hintZh ? `<p class="small-muted">${esc(T(q.hintZh, q.hintEn))}</p>` : ""}</fieldset>`).join("")}
+    ${Object.values(scope).includes("no") ? `<div class="verify-banner warn">${T("选了“否”的论文可能不符合收录范围。你可以先不打分，等管理员审核后再决定；也可以继续。",
+      "A paper with a “No” may be outside the scope of this list. You can wait for the admin’s decision before scoring, or carry on.")}</div>` : ""}`;
 }
 
 function overallHTML() {
@@ -263,6 +288,7 @@ function renderNav() {
     <div class="rate-progress"><strong>${done} / 16</strong><div class="micro-bar"><div class="micro-bar-fill fill-teal" style="width:${done / 16 * 100}%"></div></div></div>
     <div class="rate-nav-list">
       ${link("card-about", T("你的信息", "About you"), aboutOk ? "done" : "", aboutOk ? "✓" : "")}
+      ${isNew() ? link("card-scope", T("收录确认", "Scope check"), scopeComplete(f.scope) ? "done" : "", scopeComplete(f.scope) ? "✓" : "") : ""}
       ${link("card-overall", T("整体评价", "Overall rating"), f.locked ? "done" : "", f.locked ? "✓" : "")}
       ${f.locked ? RUBRIC_GROUPS.map(g => `<div class="rate-nav-group">${T(g.zh, g.en)}</div>` + g.ids.map(id => {
         const c = RUBRIC_CRITERIA.find(x => x.id === id);
@@ -310,7 +336,10 @@ function resultHTML() {
     <div class="rate-group-bars">${RUBRIC_GROUPS.map(g => `<div><span>${T(g.zh, g.en)}</span>
       <div class="micro-bar"><div class="micro-bar-fill fill-indigo" style="width:${Number(r[g.code])}%"></div></div><b>${Number(r[g.code]).toFixed(0)}%</b></div>`).join("")}</div>
     <p class="small-muted">${T("总分是三组得分的平均，与 LLM 审计的算法相同。", "The total is the mean of the three group scores, computed the same way as the LLM audit.")}</p>
-    <div class="rate-submit"><a class="btn btn-primary" href="${esc(homeUrl())}">${T("查看这个 benchmark", "View this benchmark")}</a>
+    ${isNew() ? `<p class="small-muted">${T("论文通过审核后，这份评分才会公开显示。", "Your rating appears on the site once the paper is approved.")}</p>` : ""}
+    <div class="rate-submit">${isNew()
+      ? `<a class="btn btn-primary" href="./index.html?submit=1">${T("再添加一篇论文", "Add another paper")}</a>`
+      : `<a class="btn btn-primary" href="${esc(homeUrl())}">${T("查看这个 benchmark", "View this benchmark")}</a>`}
       <a class="btn btn-secondary" href="./index.html">${T("回到排行榜", "Back to the leaderboard")}</a>
       <button type="button" class="btn-link" data-act="edit">${T("继续修改", "Edit again")}</button></div>
   </section>`;
@@ -318,10 +347,10 @@ function resultHTML() {
 
 // Re-draw one card without moving the page or losing keyboard focus
 function refreshCard(id) {
-  const el = document.getElementById(id === "overall" ? "card-overall" : `card-${id}`);
+  const el = document.getElementById(`card-${id}`);
   if (el) {
     const focusId = el.contains(document.activeElement) ? document.activeElement.id : "";
-    el.innerHTML = id === "overall" ? overallHTML() : criterionHTML(id);
+    el.innerHTML = id === "scope" ? scopeHTML() : criterionHTML(id);
     if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   }
 }
@@ -358,6 +387,11 @@ main.addEventListener("change", e => {
   const d = el.dataset;
   if (d.score) return setAnswer(d.score, { ...ans(d.score), score: Number(el.value) });
   if (d.status) return setAnswer(d.status, { ...ans(d.status), status: el.value });
+  if (d.scope) {
+    S.form.scope = { ...S.form.scope, [d.scope]: el.value };
+    saveDraft(); refreshCard("scope"); renderNav(); renderFinish();
+    return;
+  }
   if (d.case) { S.form.cases[d.case] = d.label; saveDraft(); return refreshCard(d.case); }
   if (d.rec) {
     const [id, key] = d.rec.split(".");
@@ -400,7 +434,7 @@ main.addEventListener("click", async e => {
   if (d.go) return goTo(d.go);
   if (d.fix) return setAnswer(d.fix, { ...ans(d.fix), score: Number(d.to) });
   if (d.act === "login") {
-    sessionStorage.setItem(RETURN_KEY, S.item.bibkey);
+    sessionStorage.setItem(RETURN_KEY, S.bib);
     try { await signInWithGitHub(); } catch (err) { showToast(err.message || "Login failed"); }
   }
   if (d.act === "lock") {
@@ -424,7 +458,7 @@ async function submit() {
   const missing = missingList();
   if (missing.length) {
     S.showMissing = true;
-    RUBRIC_IDS.forEach(refreshCard);
+    ["scope", ...RUBRIC_IDS].forEach(refreshCard);
     showToast(T(`还有 ${missing.length} 处没填完，已跳到第一处。`, `${missing.length} left to fill in. Showing the first one.`));
     return goTo(missing[0].anchor);
   }
@@ -434,6 +468,7 @@ async function submit() {
   try {
     const f = S.form;
     const answers = Object.fromEntries(RUBRIC_IDS.map(id => [id, clean(id, ans(id), S.form.answers)]));
+    if (scopeComplete(f.scope)) answers.scope = f.scope;
     const key = draftKey();
     S.result = await saveRating({
       bibkey: S.item.bibkey, form_version: RUBRIC_SCHEMA, reviewer: f.reviewer.trim(), role: f.role, track: f.track.trim(),
@@ -467,9 +502,14 @@ async function boot() {
     fetch("./data/catalog.json").then(r => r.json()), loadAuthProfile(), fetchRatings(),
   ]);
   S.item = catalog.items.find(x => x.bibkey === bib)
-    || (await fetchSubmissions()).find(x => x.bibkey === bib && x.status === "approved") || null;
-  if (!S.item) {
-    S.error = T("没有找到这篇论文，请从排行榜重新进入。", "Benchmark not found. Please open it again from the leaderboard.");
+    || (await fetchSubmissions()).find(x => x.bibkey === bib) || null;   // others' pending papers are not returned
+  S.bib = bib;
+  if (!S.item && !auth.user && bib.startsWith("community_")) {   // may be the visitor's own pending paper
+    S.needLogin = true;
+    return render();
+  }
+  if (!S.item || S.item.status === "rejected") {
+    S.error = S.item ? T("这篇论文没有通过审核，不能打分。", "This paper was not accepted, so it cannot be scored.") : T("没有找到这篇论文，请从排行榜重新进入。", "Benchmark not found. Please open it again from the leaderboard.");
     return render();
   }
   sessionStorage.removeItem(RETURN_KEY);

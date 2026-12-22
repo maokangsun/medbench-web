@@ -437,12 +437,9 @@
       <form class="modal-body" id="submit-form">
         <div class="auth-gate-box hidden" id="submit-auth-gate"></div>
 
-        <div class="form-tabs">
-          <button type="button" class="form-tab active" data-step="1" data-i18n="submitStep1">1. 论文与基准信息</button>
-          <button type="button" class="form-tab" data-step="2" data-i18n="submitStep2">2. Quick Self-Audit Checklist (Optional)</button>
-        </div>
+        <p class="step-line"><b data-zh="第 1 步：论文信息">Step 1: Paper</b> <span data-zh="→ 第 2 步：按 16 条标准打分">→ Step 2: Score the 16 criteria</span></p>
 
-        <div class="form-step active" id="submit-step-1">
+        <div>
           <div class="form-grid">
             <div class="form-field span-2">
               <label for="sub-doi" data-i18n="fDoi">DOI 或 arXiv ID / 链接（建议先点核验自动填表与查重）</label>
@@ -498,57 +495,20 @@
             </div>
             <div class="form-field span-2">
               <label data-i18n="fModalities">涵盖模态（可多选）</label>
-              <div class="check-pills" id="sub-modalities">
-                <label><input type="checkbox" value="text" checked /><span>Text</span></label>
-                <label><input type="checkbox" value="tabular_ehr" /><span>EHR / Table</span></label>
-                <label><input type="checkbox" value="ct" /><span>CT</span></label>
-                <label><input type="checkbox" value="mri" /><span>MRI</span></label>
-                <label><input type="checkbox" value="xray" /><span>X-Ray</span></label>
-                <label><input type="checkbox" value="pathology" /><span>Pathology</span></label>
-                <label><input type="checkbox" value="ecg" /><span>ECG / Biosignal</span></label>
-                <label><input type="checkbox" value="surgical_video" /><span>Video</span></label>
-                <label><input type="checkbox" value="speech_audio" /><span>Audio</span></label>
-                <label><input type="checkbox" value="omics" /><span>Omics</span></label>
-              </div>
+              <div class="modality-list" id="sub-modalities"><!-- options from MODALITIES in js/i18n.js --></div>
             </div>
             <div class="form-field span-2">
-              <label for="sub-task" data-i18n="fTask">核心临床评测任务描述 *</label>
-              <textarea id="sub-task" name="task" rows="2" required placeholder="Briefly describe the test inputs, model task and source of the reference answers..." data-zh-placeholder="简述测试输入、模型任务与标准答案来源..."></textarea>
+              <label for="sub-task" data-i18n="fTask">核心临床评测任务描述（可选）</label>
+              <textarea id="sub-task" name="task" rows="2" placeholder="Briefly describe the test inputs, model task and source of the reference answers..." data-zh-placeholder="简述测试输入、模型任务与标准答案来源..."></textarea>
             </div>
             <div class="form-field">
               <label for="sub-author" data-i18n="fSubmitter">提交者署名（可选）</label>
-              <input id="sub-author" name="submitted_by" type="text" placeholder="e.g. Dr. Zhang / Lab Name" data-zh-placeholder="例如：Dr. Zhang / Lab Name" />
-            </div>
-            <div class="form-field form-inline-toggles">
-              <label><input type="checkbox" id="sub-llm-eval" checked /> <span data-i18n="fLlmEval">已评测 LLM / VLM</span></label>
-              <label><input type="checkbox" id="sub-released" checked /> <span data-i18n="fReleased">测试集已公开可获取</span></label>
+              <input id="sub-author" name="submitted_by" type="text" maxlength="80" />
             </div>
           </div>
-          <div class="modal-footer-bar">
-            <button type="button" class="btn btn-secondary" id="btn-next-step" data-i18n="btnNextStep">下一步：填写自审清单（可选）→</button>
-            <button type="submit" class="btn btn-primary" data-i18n="btnSubmitNow">直接提交入库</button>
-          </div>
-        </div>
-
-        <div class="form-step" id="submit-step-2">
-          <div class="self-audit-preview">
-            <div>
-              <strong data-i18n="selfAuditPreviewLabel">自评完成度（仅供参考）</strong>
-              <p class="small-muted" data-i18n="selfAuditPreviewHint">勾选论文中已报告的项目。自评只作为投稿说明展示，不计入 LLM 审计分、总分或推荐。</p>
-            </div>
-            <div class="self-audit-score-pill mono" id="self-audit-preview-score">-- / 100</div>
-          </div>
-
-          <div class="self-audit-grid" id="self-audit-grid">
-            <!-- populated by JS from js/rubric.js -->
-          </div>
-
-          <div class="modal-footer-bar">
-            <button type="button" class="btn btn-secondary" id="btn-prev-step" data-i18n="btnPrevStep">← 返回基本信息</button>
-            <div class="right-actions">
-              <button type="button" class="btn btn-secondary" id="btn-export-draft" data-i18n="btnExportDraft">导出 JSON</button>
-              <button type="submit" class="btn btn-primary" data-i18n="btnSubmitAudit">提交并加入排行榜</button>
-            </div>
+          <div class="modal-footer-bar submit-actions">
+            <button type="submit" class="btn btn-primary" id="btn-submit-rate" data-i18n="btnSubmitRate">Next: score this paper →</button>
+            <button type="button" class="btn btn-secondary" id="btn-submit-later" data-i18n="btnSubmitLater">Save, score later</button>
           </div>
         </div>
       </form>
