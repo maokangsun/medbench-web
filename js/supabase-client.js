@@ -129,7 +129,10 @@ function mapRating(r) {
 export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
   const citations = Number(s.citations || 0);
   const cNorm = 100 * Math.log10(1 + citations) / Math.log10(1 + Math.max(1, maxCitations));
-  const cpm = citations;
+  // Monthly rate from the publication date if the lookup gave one, else from the middle of the year
+  const start = Date.parse(s.doi_meta?.published || `${s.year}-07-01`);
+  const months = Math.max(1, (Date.now() - start) / (30.4375 * 864e5) || 12);
+  const cpm = Math.round((100 * citations) / months) / 100;
   const vNorm = 100 * Math.log10(1 + cpm) / Math.log10(1 + Math.max(1, maxCpm));
   const citationScore = Math.round((0.65 * cNorm + 0.35 * vNorm) * 10) / 10;
 
@@ -210,25 +213,33 @@ export const adminSetRatingHidden = (id, hidden) => rpc("admin_set_rating_hidden
 export async function fetchSubmissions(maxCitations, maxCpm) {
   const sb = await getSupabase();
   if (!sb) return [];
-  const { data, error } = await sb
-    .from("submissions")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(1000);
-  if (error) throw error;
-  return (data || []).map(row => mapSubmissionRow(row, maxCitations, maxCpm));
+  const rows = [];
+  for (;;) {   // the API returns at most 1,000 rows per request
+    const { data, error } = await sb
+      .from("submissions")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(rows.length, rows.length + 999);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  return rows.map(row => mapSubmissionRow(row, maxCitations, maxCpm));
 }
 
-export async function createPendingSubmission(payload, maxCitations, maxCpm) {
-  const sb = await getSupabase();
-  const { data: sessData } = await sb.auth.getSession();
-  const uid = sessData?.session?.user?.id;
+async function signedInUserId(sb) {
+  const { data } = await sb.auth.getSession();
+  const uid = data?.session?.user?.id;
   if (!uid) throw new Error("Sign in with GitHub required");
+  return uid;
+}
 
+function submissionRow(payload, uid, suffix = "") {
   const cleanSlug = (payload.name || "bench").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 14) || "bench";
-  const bibkey = `community_${payload.year || 2026}_${cleanSlug}_${Date.now().toString(36).slice(-5)}`;
+  const bibkey = `community_${payload.year || 2026}_${cleanSlug}_${Date.now().toString(36).slice(-5)}${suffix}`;
 
-  const row = {
+  return {
     bibkey,
     user_id: uid,
     name: payload.name,
@@ -250,10 +261,46 @@ export async function createPendingSubmission(payload, maxCitations, maxCpm) {
     doi_meta: payload.doi_meta || {},
     status: "pending",
   };
+}
 
+export async function createPendingSubmission(payload, maxCitations, maxCpm) {
+  const sb = await getSupabase();
+  const row = submissionRow(payload, await signedInUserId(sb));
   const { data, error } = await sb.from("submissions").insert(row).select().single();
   if (error) throw error;
   return mapSubmissionRow(data, maxCitations, maxCpm);
+}
+
+// Batch import. Returns one entry per payload: "" when stored, otherwise the error message.
+export async function createPendingSubmissions(payloads, onProgress = () => {}) {
+  const sb = await getSupabase();
+  const uid = await signedInUserId(sb);
+  const rows = payloads.map((p, i) => submissionRow(p, uid, i.toString(36)));
+  const errors = [];
+  for (let i = 0; i < rows.length; i += 50) {
+    const chunk = rows.slice(i, i + 50);
+    const { error } = await sb.from("submissions").insert(chunk);
+    if (!error) {
+      errors.push(...chunk.map(() => ""));
+    } else {
+      // One bad row rejects the whole request, so store these one by one to find it
+      for (const row of chunk) errors.push((await sb.from("submissions").insert(row)).error?.message || "");
+    }
+    onProgress(errors.length);
+  }
+  return errors;
+}
+
+// Same decision for many submissions; returns how many rows changed.
+export async function moderateSubmissions(ids, status) {
+  const sb = await getSupabase();
+  let n = 0;
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await sb.from("submissions").update({ status }).in("id", ids.slice(i, i + 100)).select("id");
+    if (error) throw error;
+    n += (data || []).length;
+  }
+  return n;
 }
 
 export async function moderateSubmission(submissionId, status, reviewNote = "") {

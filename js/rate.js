@@ -5,7 +5,7 @@ import { DIRECTIONS, IMAGING_DOMAINS } from "./i18n.js";
 import { RUBRIC_GROUPS, RUBRIC_CRITERIA, RUBRIC_SCHEMA } from "./rubric.js";
 import {
   RUBRIC_IDS, RECORDS, CASE_FILTERS, RECOMMEND_OPTIONS, ROLE_OPTIONS, STATUS_OPTIONS,
-  casesOf, rulesFor, visibleRecords, needsStatus, missingFor, mismatchFor, mismatches,
+  casesOf, rulesFor, visibleRecords, needsStatus, impliedStatus, missingFor, mismatchFor, mismatches,
   toggleTick, clean, hasScore, optionLabel,
 } from "./rating-form.js";
 import {
@@ -62,8 +62,7 @@ function missingList() {
   if (!f.reviewer.trim()) out.push({ anchor: "card-about", label: T("姓名", "Your name") });
   if (!f.role) out.push({ anchor: "card-about", label: T("身份", "Your role") });
   if (!f.recommend) out.push({ anchor: "card-overall", label: T("推荐程度", "Recommendation") });
-  if (!f.concern.trim()) out.push({ anchor: "card-overall", label: T("最大的顾虑", "Main concern") });
-  if (!f.locked && f.recommend && f.concern.trim()) out.push({ anchor: "card-overall", label: T("确认整体评价", "Confirm the overall rating") });
+  if (!f.locked && f.recommend) out.push({ anchor: "card-overall", label: T("确认整体评价", "Confirm the overall rating") });
   if (f.locked) for (const id of RUBRIC_IDS) if (!isDone(id)) out.push({ anchor: `card-${id}`, label: id });
   return out;
 }
@@ -140,8 +139,8 @@ function aboutHTML() {
       <h2 class="rate-card-title">${T("你的信息", "About you")}</h2>
       <div class="rate-field">
         <label class="rate-q" for="f-reviewer">${T("姓名或称呼", "Your name")}</label>
-        <input type="text" class="input-ctrl" id="f-reviewer" data-text="reviewer" maxlength="80" value="${esc(f.reviewer)}" placeholder="${T("例如 Dr. Wang", "Dr. Wang")}" />
-        <p class="small-muted">${T("会公开显示在你的评分旁。GitHub 用户名只有管理员能看到。", "Shown publicly next to your rating. Your GitHub username is visible to admins only.")}</p>
+        <input type="text" class="input-ctrl" id="f-reviewer" data-text="reviewer" maxlength="80" value="${esc(f.reviewer)}" />
+        <p class="small-muted">${T("会公开显示在你的评分旁。", "Shown publicly next to your rating.")}</p>
       </div>
       <fieldset class="rate-field"><legend class="rate-q">${T("身份", "Your role")}</legend>
         ${ROLE_OPTIONS.map(o => chip({ type: "radio", name: "role", value: o.value, checked: f.role === o.value, label: T(o.zh, o.en), data: `data-pick="role"` })).join("")}
@@ -164,7 +163,7 @@ function overallHTML() {
       ${RECOMMEND_OPTIONS.map(o => chip({ type: "radio", name: "recommend", value: o.value, checked: f.recommend === o.value, disabled: f.locked, label: `${o.value} ${T(o.zh, o.en)}`, data: `data-pick="recommend"` })).join("")}
     </fieldset>
     <div class="rate-field">
-      <label class="rate-q" for="f-concern">${T("最大的顾虑（一句话）", "Main concern (one sentence)")}</label>
+      <label class="rate-q" for="f-concern">${T("最大的顾虑（一句话，选填）", "Main concern (one sentence, optional)")}</label>
       <input type="text" class="input-ctrl" id="f-concern" data-text="concern" maxlength="500" value="${esc(f.concern)}" ${f.locked ? "readonly" : ""} />
       <p class="small-muted">${T("会公开显示。", "Shown publicly.")}</p>
     </div>
@@ -207,7 +206,7 @@ function criterionHTML(id) {
   const a = ans(id);
   const caseLabel = caseLabelFor(id);
   const filter = CASE_FILTERS[id];
-  const recs = visibleRecords(id, a);
+  const recs = visibleRecords(id, a, S.form.answers);
   const miss = S.showMissing ? missingFor(id, a) : [];
 
   const tile = score => {
@@ -233,12 +232,17 @@ function criterionHTML(id) {
     <div class="score-tiles${miss.includes("score") ? " missing" : ""}" role="radiogroup" aria-label="${id} ${T("分数", "score")}">${[0, 1, 2].map(tile).join("")}</div>
     ${needsStatus(id, a) || recs.some(f => !f.lead) ? `<div class="rate-followups">
       ${needsStatus(id, a) ? `<fieldset class="rate-field${miss.includes("status") ? " missing" : ""}">
-        <legend class="rate-q">${T(`得到更高一档（${a.score + 1} 分）所需的信息，论文写了吗？`, `Does the paper report what the next level (${a.score + 1}) needs?`)}</legend>
+        <legend class="rate-q">${T("为什么没有得更高的分？", "Why not a higher score?")}</legend>
         ${STATUS_OPTIONS.map(o => chip({ type: "radio", name: `${id}-status`, value: o.value, checked: a.status === o.value, label: T(o.zh, o.en), data: `data-status="${id}"` })).join("")}
-        <p class="small-muted">${T("缺的不止一项时，有一项没写就选“没写”。", "If several things are missing and any one is unreported, choose “Not reported”.")}</p></fieldset>` : ""}
+        <p class="small-muted">${T("有多个原因时，只要其中一项是论文没写，就选“论文没写”。", "If there are several reasons and any of them is something the paper does not say, choose “does not say”.")}</p></fieldset>` : ""}
       ${recs.filter(f => !f.lead).map(f => recordHTML(id, f)).join("")}
     </div>` : ""}
     <div id="mis-${id}">${mismatchHTML(id)}</div>`;
+}
+
+function refreshMismatch(id) {
+  const el = document.getElementById(`mis-${id}`);
+  if (el) el.innerHTML = mismatchHTML(id);
 }
 
 function mismatchHTML(id) {
@@ -323,10 +327,16 @@ function refreshCard(id) {
 }
 
 function setAnswer(id, next) {
-  S.form.answers[id] = clean(id, next);
+  // The reason for a lost point belongs to one score: ask again when the score or an implied reason changes
+  if (next.score !== ans(id).score || (impliedStatus(id, ans(id)) && !impliedStatus(id, next))) delete next.status;
+  S.form.answers[id] = clean(id, next, S.form.answers);
+  if (id === "C4" && S.form.answers.C14) {   // no patient data: C14 does not ask for the number of patients
+    S.form.answers.C14 = clean("C14", ans("C14"), S.form.answers);
+    refreshCard("C14");
+  }
   saveDraft();
   refreshCard(id);
-  if (id === "C1") { refreshCard("C2"); refreshCard("C5"); }  // both are checked against C1
+  for (const other of RUBRIC_IDS) if (other !== id) refreshMismatch(other);  // some checks span two criteria
   renderNav();
   renderFinish();
 }
@@ -373,7 +383,7 @@ main.addEventListener("input", e => {
     const next = { ...ans(id), [key]: n };
     if (!Number.isInteger(n) || n < 1) delete next[key];
     S.form.answers[id] = next;
-    document.getElementById(`mis-${id}`).innerHTML = mismatchHTML(id);
+    refreshMismatch(id);
   } else return;
   saveDraft(); renderNav(); renderFinish();
 });
@@ -394,7 +404,7 @@ main.addEventListener("click", async e => {
     try { await signInWithGitHub(); } catch (err) { showToast(err.message || "Login failed"); }
   }
   if (d.act === "lock") {
-    if (!S.form.recommend || !S.form.concern.trim()) return showToast(T("请先选推荐程度，并写一句最大的顾虑。", "Choose a recommendation and write one main concern first."));
+    if (!S.form.recommend) return showToast(T("请先选推荐程度。", "Choose a recommendation first."));
     S.form.locked = true;
     saveDraft(); render(); goTo("card-C1");
   }
@@ -423,7 +433,7 @@ async function submit() {
   btn.textContent = T("正在保存…", "Saving…");
   try {
     const f = S.form;
-    const answers = Object.fromEntries(RUBRIC_IDS.map(id => [id, clean(id, ans(id))]));
+    const answers = Object.fromEntries(RUBRIC_IDS.map(id => [id, clean(id, ans(id), S.form.answers)]));
     const key = draftKey();
     S.result = await saveRating({
       bibkey: S.item.bibkey, form_version: RUBRIC_SCHEMA, reviewer: f.reviewer.trim(), role: f.role, track: f.track.trim(),

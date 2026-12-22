@@ -190,23 +190,26 @@ declare
   v_gh text;
   v_pending_cnt int;
   v_daily_cnt int;
+  -- Per user, admins are not limited. Raised from 5 to 200 on 2026-12-22 for the annotation stage;
+  -- to lower it, change this number and run this file again.
+  c_limit constant int := 200;
 begin
   select github_username into v_gh from public.profiles where id = auth.uid();
 
-  -- Anti-spam rate limit for non-admins: max 5 pending items & max 5 per 24h
+  -- Anti-spam rate limit: pending items, and submissions per 24 hours
   if not public.is_admin() then
     select count(*) into v_pending_cnt
     from public.submissions
     where user_id = auth.uid() and status = 'pending';
-    if v_pending_cnt >= 5 then
-      raise exception 'Rate limit: maximum 5 pending submissions allowed per user';
+    if v_pending_cnt >= c_limit then
+      raise exception 'Rate limit: maximum % pending submissions allowed per user', c_limit;
     end if;
 
     select count(*) into v_daily_cnt
     from public.submissions
     where user_id = auth.uid() and created_at > now() - interval '24 hours';
-    if v_daily_cnt >= 5 then
-      raise exception 'Rate limit: maximum 5 submissions per 24 hours';
+    if v_daily_cnt >= c_limit then
+      raise exception 'Rate limit: maximum % submissions per 24 hours', c_limit;
     end if;
   end if;
 

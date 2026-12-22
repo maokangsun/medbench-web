@@ -134,7 +134,7 @@ function detailHTML(r) {
   return `
     <div class="admin-detail-head">
       <p><b>${T("推荐程度", "Recommendation")}</b> ${r.recommend} ${esc(optionLabel(RECOMMEND_OPTIONS, r.recommend, ctx.lang))}</p>
-      <p><b>${T("最大的顾虑", "Main concern")}</b> ${esc(r.concern)}</p>
+      ${r.concern ? `<p><b>${T("最大的顾虑", "Main concern")}</b> ${esc(r.concern)}</p>` : ""}
       ${r.track ? `<p><b>${T("所评测试集", "Test set assessed")}</b> ${esc(r.track)}</p>` : ""}
       ${r.note ? `<p><b>${T("备注", "Notes")}</b> ${esc(r.note)}</p>` : ""}
       <p class="small-muted">${T("首次提交", "First submitted")} ${day(r.created_at)} · ${T("规则版本", "Form")} ${esc(r.form_version)}</p>

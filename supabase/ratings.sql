@@ -20,7 +20,7 @@ create table if not exists public.ratings (
   form_version text not null check (char_length(form_version) between 1 and 40),
   track text not null default '' check (char_length(track) <= 200),
   recommend smallint not null check (recommend between 1 and 5),
-  concern text not null check (char_length(concern) between 1 and 500),
+  concern text not null default '' check (char_length(concern) <= 500),   -- optional
   note text not null default '' check (char_length(note) <= 2000),
   answers jsonb not null,               -- {"C1": {"score": 1, "status": "reported"}, ...}
   usable numeric(4,1) not null,
@@ -34,6 +34,11 @@ create table if not exists public.ratings (
 );
 
 create index if not exists idx_ratings_user on public.ratings (user_id);
+
+-- Tables created before 2026-12-22 required a main concern; it is optional now.
+alter table public.ratings alter column concern set default '';
+alter table public.ratings drop constraint if exists ratings_concern_check;
+alter table public.ratings add constraint ratings_concern_check check (char_length(concern) <= 500);
 
 alter table public.ratings enable row level security;
 -- No policies and no grants on purpose: every read and write goes through the functions below.
@@ -58,6 +63,7 @@ declare
   v_u numeric; v_t numeric; v_i numeric;
   v_new int;
   v_row public.ratings;
+  c_limit constant int := 200;   -- new ratings per user per 24 hours, admins are not limited
 begin
   if v_uid is null then
     raise exception 'Sign in with GitHub required';
@@ -86,8 +92,8 @@ begin
      and not public.is_admin() then
     select count(*) into v_new from public.ratings
      where user_id = v_uid and created_at > now() - interval '24 hours';
-    if v_new >= 60 then
-      raise exception 'Rate limit: at most 60 new ratings per 24 hours';
+    if v_new >= c_limit then
+      raise exception 'Rate limit: at most % new ratings per 24 hours', c_limit;
     end if;
   end if;
 
@@ -96,7 +102,7 @@ begin
     answers, usable, trustworthy, interpretable, overall)
   values (
     trim(p ->> 'bibkey'), v_uid, trim(p ->> 'reviewer'), trim(p ->> 'role'), trim(p ->> 'form_version'),
-    trim(coalesce(p ->> 'track', '')), (p ->> 'recommend')::smallint, trim(p ->> 'concern'),
+    trim(coalesce(p ->> 'track', '')), (p ->> 'recommend')::smallint, trim(coalesce(p ->> 'concern', '')),
     trim(coalesce(p ->> 'note', '')), v_answers,
     round(v_u, 1), round(v_t, 1), round(v_i, 1), round((v_u + v_t + v_i) / 3, 1))
   on conflict (bibkey, user_id) do update set

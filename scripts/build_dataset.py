@@ -21,15 +21,22 @@ Inputs (read-only):
 
 Outputs (strictly inside web/data/):
   - web/data/catalog.json : every paper on the master list + citations + direction labels
+  - web/data/citation_ids.json : OpenAlex and Semantic Scholar record ids per paper, matched by title
+    during screening; scripts/update_citations.py looks these records up every week
   (web/data/audits.json is read only; the page also reads it to show quotes per criterion)
 """
 
+import calendar
 import csv
 import datetime as dt
+import difflib
+import gzip
+import html
 import json
 import math
 import os
 import re
+import unicodedata
 from collections import Counter
 
 WEB_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,6 +47,9 @@ os.makedirs(OUT_DIR, exist_ok=True)
 MASTER_CSV = os.path.join(ROOT_DIR, "search_filter", "final_list", "audit_master.csv")
 WINDOW_END = "2026-10-31"  # last day of the list's time window (first public 2022-12-01 to 2026-10-31)
 SUBDIR_INPUT = os.path.join(ROOT_DIR, "search_filter", "data", "subdir", "input.jsonl")
+CITATIONS_SNAPSHOT = "2026-11-28"  # citation counts used for screening and in the paper; they stay fixed
+CITATION_RECORDS = os.path.join(ROOT_DIR, "search_filter", "data", "records", "citations.jsonl.gz")
+TITLE_LOOKUPS = os.path.join(ROOT_DIR, "search_filter", "data", "harvest", "citations", "title")
 MANUAL_CITATIONS = os.path.join(OUT_DIR, "citations_manual.csv")
 
 GENERIC_HEADS = ("a ", "an ", "the ", "this ", "our ", "new ", "novel ", "dataset", "benchmark", "corpus", "large ", "first ")
@@ -70,15 +80,21 @@ def display_name(title, described):
     return title[:64] + ("…" if len(title) > 64 else "")
 
 
+def day(s):
+    """ISO date; a day past the end of the month (2025-02-29) means the last day, as in preprint_gate.py."""
+    y, m, d = map(int, s.split("-"))
+    return dt.date(y, m, min(d, calendar.monthrange(y, m)[1]))
+
+
 def mid_date(first_public):
     """First-public date; an interval 'a..b' or a bare year is taken at its midpoint."""
     s = (first_public or "").strip()
     if ".." in s:
-        a, b = (dt.date.fromisoformat(x) for x in s.split(".."))
+        a, b = (day(x) for x in s.split(".."))
         return a + (b - a) / 2
     if re.fullmatch(r"\d{4}", s):
         return dt.date(int(s), 7, 2)
-    return dt.date.fromisoformat(s) if s else None
+    return day(s) if s else None
 
 
 def load_manual_citations():
@@ -93,6 +109,62 @@ def load_manual_citations():
                 day = (r.get("looked_up") or "").strip()
                 out[r["bibkey"].strip()] = (int(c), dt.date.fromisoformat(day) if day else dt.date.today())
     return out
+
+
+def norm_title(t):
+    """Same normalisation as search_filter/scripts/dedup.py ntitle()."""
+    t = html.unescape(html.unescape(t or ""))
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = re.sub(r"\\[a-zA-Z]+\s*", " ", t)
+    t = re.sub(r"['\u2018\u2019\u02bc`]", "", t)
+    t = re.sub(r"[\u2010-\u2015\u2212]", " ", t)
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+
+
+def same_title(a, b):
+    """Title rule of the citation snapshot (search_filter/scripts/citations.py)."""
+    a, b = norm_title(a), norm_title(b)
+    return bool(a) and (a == b or difflib.SequenceMatcher(None, a, b).ratio() >= 0.9)
+
+
+def add_citation_scores(items):
+    """Set citation_score (log-normalised by the corpus maximum) on every item; return the two maxima."""
+    max_cit = max((x["citations"] for x in items), default=1)
+    max_cpm = max((x["cpm"] for x in items), default=1.0)
+    log_max_cit = math.log10(1 + max_cit)
+    log_max_cpm = math.log10(1 + max_cpm)
+    for x in items:
+        c_norm = 100.0 * math.log10(1 + x["citations"]) / log_max_cit if log_max_cit > 0 else 0.0
+        v_norm = 100.0 * math.log10(1 + x["cpm"]) / log_max_cpm if log_max_cpm > 0 else 0.0
+        x["citation_score"] = round(0.65 * c_norm + 0.35 * v_norm, 1)
+    return max_cit, max_cpm
+
+
+def write_citation_ids(rows):
+    """bibkey -> record ids and per-source counts at the snapshot, one paper per line."""
+    snap = {}
+    with gzip.open(CITATION_RECORDS, "rt", encoding="utf-8") as fp:
+        for line in fp:
+            o = json.loads(line)
+            snap[o["pid"]] = o
+    out = {}
+    for r in rows:
+        o = snap.get(r["id"]) or {}
+        e = {"oa": o.get("openalex_ids") or [], "s2": o.get("s2_ids") or [], "n": [o.get("openalex"), o.get("s2")]}
+        # Papers with no identifier were looked up by title; the raw answers hold the record ids
+        raw = os.path.join(TITLE_LOOKUPS, r["id"].replace(":", "_").replace("/", "_") + ".json")
+        if not e["oa"] and not e["s2"] and os.path.exists(raw):
+            t = json.load(open(raw, encoding="utf-8"))
+            oa = [w for w in t["openalex"] or [] if same_title(w.get("title"), t["title"])]
+            s2 = [w for w in t["s2"] or [] if same_title(w.get("title"), t["title"])]
+            e = {"oa": sorted(w["id"].rsplit("/", 1)[-1] for w in oa), "s2": sorted(w["paperId"] for w in s2),
+                 "n": [max((w["cited_by_count"] for w in oa), default=None), max((w["citationCount"] for w in s2), default=None)]}
+        out[r["bibkey"].strip()] = e
+    body = ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in out.items())
+    with open(os.path.join(OUT_DIR, "citation_ids.json"), "w", encoding="utf-8") as fp:
+        fp.write("{\n" + body + "\n}\n")
+    print(f"Built web/data/citation_ids.json ({sum(bool(e['oa'] or e['s2']) for e in out.values())} of {len(out)} papers with record ids)")
 
 
 # Rule set the audit records must follow; keep equal to RUBRIC_SCHEMA in web/js/rubric.js.
@@ -236,14 +308,7 @@ def main():
             })
 
     # Corpus-level log normalization for the citation impact index
-    max_cit = max((x["citations"] for x in catalog), default=1)
-    max_cpm = max((x["cpm"] for x in catalog), default=1.0)
-    log_max_cit = math.log10(1 + max_cit)
-    log_max_cpm = math.log10(1 + max_cpm)
-    for x in catalog:
-        c_norm = 100.0 * math.log10(1 + x["citations"]) / log_max_cit if log_max_cit > 0 else 0.0
-        v_norm = 100.0 * math.log10(1 + x["cpm"]) / log_max_cpm if log_max_cpm > 0 else 0.0
-        x["citation_score"] = round(0.65 * c_norm + 0.35 * v_norm, 1)
+    max_cit, max_cpm = add_citation_scores(catalog)
 
     summary = {
         "generated_at": dt.datetime.now().isoformat(timespec="seconds"),
@@ -253,6 +318,7 @@ def main():
         "distinct_benchmarks": len({x["id"] for x in catalog}),
         "audit_schema": SCHEMA,
         "audited_count": sum(1 for x in catalog if x["audit_status"] == "audited"),
+        "citations_snapshot": CITATIONS_SNAPSHOT,
         "citations_matched": sum(1 for x in catalog if x["cit_known"]),
         "citations_manual": sum(1 for x in catalog if x["cit_source"] == "manual"),
         "max_citations": max_cit,
@@ -274,6 +340,7 @@ def main():
     with open(os.path.join(OUT_DIR, "catalog.json"), "w", encoding="utf-8") as fp:
         json.dump({"meta": summary, "items": catalog}, fp, ensure_ascii=False, separators=(",", ":"))
 
+    write_citation_ids(rows)
     print(f"Built web/data/catalog.json ({len(catalog)} papers, {summary['citations_matched']} with citations)")
     print(f"Read web/data/audits.json ({len(audits)} audit records; the file is not modified)")
 

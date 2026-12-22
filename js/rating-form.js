@@ -14,8 +14,8 @@ const HAS = [O("yes", "有", "Yes"), O("no", "无", "No")];
 export const STATUS_CRITERIA = ["C1", "C2", "C3", "C6", "C7", "C8", "C9", "C10"];
 
 export const STATUS_OPTIONS = [
-  O("reported", "写了，只是做法只够这一档", "Reported, but it only qualifies for this level"),
-  O("not_reported", "没写，或说得含糊、无法确认", "Not reported, or too vague to confirm"),
+  O("reported", "论文写清楚了做法，但这种做法只能得这个分", "The paper states what was done, but that only earns this score"),
+  O("not_reported", "论文没写，或写得含糊、无法确认", "The paper does not say, or is too vague to tell"),
 ];
 
 export const RECOMMEND_OPTIONS = [
@@ -55,7 +55,7 @@ export const RECORDS = {
     { key: "license", type: "one", when: a => a.patient === "no",
       zh: "数据许可写到什么程度？", en: "What does the paper say about the data license?",
       options: [
-        O("data", "写明了数据的许可", "Data license stated"),
+        O("data", "写明了数据的许可或使用条件", "Data license or terms of use stated"),
         O("code", "只写了代码许可或范围不明", "Only a code license or scope unclear"),
         O("none", "都没写", "Nothing stated"),
       ] },
@@ -120,12 +120,12 @@ export const RECORDS = {
         O("documents", "文档或报告", "Documents or reports"),
         O("other", "其他", "Other"),
       ] },
-    { key: "n_patients", type: "int", min: 1, optional: true, when: a => a.unit !== "patients",
+    { key: "n_patients", type: "int", min: 1, optional: true, when: (a, all) => a.unit !== "patients" && all?.C4?.patient !== "no",
       zh: "患者或受试者数（报告了才填）", en: "Number of patients or participants (only if reported)" },
     { key: "source", type: "one", options: YES_NO,
-      zh: "满足“样本来源与选样”吗？", en: "Is “sample source and selection” met?" },
+      zh: "论文写明了样本从哪里来、怎么选出来的吗？", en: "Does the paper say where the samples come from and how they were selected?" },
     { key: "distribution", type: "one", options: YES_NO,
-      zh: "满足“与任务相关的定量分布”吗？", en: "Is “task-relevant quantitative distribution” met?" },
+      zh: "论文用数字给出了任务相关的分布吗？（如类别、病种、题型；人口学特征不算）", en: "Does the paper give numbers on the task-relevant distribution? (e.g., classes, diseases, question types; not demographics)" },
   ],
   C15: [
     { key: "analyses", type: "many", none: "none", zh: "做了哪几类分析？", en: "Which types of analysis were done?",
@@ -138,8 +138,8 @@ export const RECORDS = {
   ],
   C16: [
     { key: "methods", type: "one", zh: "评测了几种方法？", en: "How many methods were evaluated?",
-      options: [O("3plus", "3 种及以上", "3 or more"), O("1to2", "1–2 种", "1–2")] },
-    { key: "refs", type: "many", none: "none", zh: "有哪些参照？", en: "Which reference points are given?",
+      options: [O("3plus", "3 种及以上", "3 or more"), O("1to2", "1–2 种", "1–2"), O("none", "没有任何模型结果", "No model results")] },
+    { key: "refs", type: "many", none: "none", when: a => a.methods !== "none", zh: "有哪些参照？", en: "Which reference points are given?",
       options: [
         O("trivial", "平凡基线", "Trivial baseline"),
         O("human", "人类、临床人员、商用系统或指南规则", "Humans, clinicians, commercial systems or guideline rules"),
@@ -175,13 +175,21 @@ export function rulesFor(id, score, caseLabel = "") {
 
 export const hasScore = a => a?.score === 0 || a?.score === 1 || a?.score === 2;
 
+// Cases where the rule or a recorded item already says "not reported", so asking would be redundant
+export function impliedStatus(id, a) {
+  const notReported = (id === "C3" && a?.score === 0)        // metric names only, or nothing
+    || (id === "C8" && a?.score === 0)                       // no involvement reported
+    || (id === "C9" && hasScore(a) && a.score < 2 && a.output === "open" && a.open_scoring?.includes("none"));
+  return notReported ? "not_reported" : "";
+}
+
 export function needsStatus(id, a) {
-  return STATUS_CRITERIA.includes(id) && hasScore(a) && a.score < 2;
+  return STATUS_CRITERIA.includes(id) && hasScore(a) && a.score < 2 && !impliedStatus(id, a);
 }
 
 // Follow-ups shown now. Lead questions come first; the rest wait for the score.
-export function visibleRecords(id, a) {
-  return (RECORDS[id] || []).filter(f => (f.lead || hasScore(a)) && (!f.when || f.when(a)));
+export function visibleRecords(id, a, all) {
+  return (RECORDS[id] || []).filter(f => (f.lead || hasScore(a)) && (!f.when || f.when(a, all)));
 }
 
 function filled(f, a) {
@@ -210,18 +218,20 @@ export const toggleTick = (list, value, none) => {
 };
 
 // Drop answers that no longer apply, e.g. the evidence status after the score becomes 2
-export function clean(id, a) {
+export function clean(id, a, all) {
   const out = {};
   if (hasScore(a)) out.score = a.score;
-  if (needsStatus(id, a) && a.status) out.status = a.status;
+  const status = needsStatus(id, a) ? a.status : impliedStatus(id, a);
+  if (status) out.status = status;
   for (const f of (RECORDS[id] || [])) {
     // a question always comes after the one it depends on, so "out" already holds its valid answer
-    if ((!f.when || f.when(out)) && filled(f, a)) out[f.key] = a[f.key];
+    if ((!f.when || f.when(out, all)) && filled(f, a)) out[f.key] = a[f.key];
   }
   return out;
 }
 
 const PERSISTENT = ["repository", "platform"];
+const NO_RESULTS = "none"; // C16 "methods": the paper has no model results, so C12, C13, C15 and C16 are 0
 const real = list => (list || []).filter(v => v !== "none");
 
 /* Score the recorded items point to, or null when they do not settle it (same rules as the workbook).
@@ -229,6 +239,7 @@ const real = list => (list || []).filter(v => v !== "none");
 export function expectedScore(id, all) {
   const a = all[id] || {};
   if (id === "C2") return all.C1?.score === 0 ? 0 : null;
+  if (["C12", "C13", "C15"].includes(id) && all.C16?.methods === NO_RESULTS) return 0;
   if (id === "C9") {
     const how = a.open_scoring || [];
     return a.output === "open" && how.length && how.every(v => v === "generic_metric" || v === "none") ? 0 : null;
@@ -250,21 +261,45 @@ export function expectedScore(id, all) {
     return met === 3 ? 2 : met ? 1 : 0;
   }
   if (id === "C15") return Math.min(2, real(a.analyses).length);
-  if (id === "C16") return Number(a.methods === "3plus") + Number(real(a.refs).length > 0);
+  if (id === "C16") return a.methods === NO_RESULTS ? 0 : Number(a.methods === "3plus") + Number(real(a.refs).length > 0);
   return null;
 }
 
 // Score and recorded items disagree: { expected, zh, en } or null. A prompt to re-check, never a block.
 export function mismatchFor(id, all) {
   const a = all[id] || {};
-  if (id === "C5" && all.C1?.score === 0 && PERSISTENT.includes(a.storage)) {
-    return { expected: null,
-      zh: "C1 是 0 分时，“持久存放”不成立。请核对 C1 或存放位置。",
-      en: "With C1 = 0, persistent storage does not hold. Please check C1 or the storage location." };
+  const c1 = all.C1?.score;
+  const check = (zh, en) => ({ expected: null, zh, en });
+  if (id === "C5" && c1 === 0 && a.storage && a.storage !== "none") {
+    return check("C1 是 0 分，表示论文没有给出获取数据的途径，这里却选了存放位置。请核对 C1 或存放位置。",
+      "C1 = 0 means the paper gives no route to the data, but a storage location is chosen here. Please check C1 or the storage location.");
+  }
+  if (id === "C5" && c1 === 2 && (a.storage === "none" || a.storage === "request")) {
+    return check("C1 是 2 分，表示论文给出了具体的获取途径，与这里选的存放位置不符。请核对 C1 或存放位置。",
+      "C1 = 2 means the paper gives a concrete route to the data, which does not fit the storage location chosen here. Please check C1 or the storage location.");
+  }
+  if (id === "C7" && all.C6?.score === 0 && a.score > 0) {
+    return check("C6 是 0 分（来源未说明，或自动标签没有人工核验）时，C7 一般也是 0 分。只有 C6 因论文声称过强而降级时例外。",
+      "When C6 = 0 (source not stated, or automatic labels without human verification), C7 is normally 0 too. The exception is a C6 lowered because the paper overclaims.");
+  }
+  if (id === "C9" && a.output === "open" && hasScore(a)) {
+    const how = real(a.open_scoring);
+    const only = (...allowed) => how.length > 0 && how.every(v => allowed.includes(v));
+    if (a.score === 2 && only("human", "generic_metric")) {
+      return check("开放输出要得 2 分，需要医学专业人员打分，或经专家验证的自动评分器，但下面都没有选。",
+        "For open outputs, 2 needs rating by medical professionals or an automatic judge validated against experts, and neither is ticked here.");
+    }
+    if (a.score === 0 && only("medical", "human", "clinical_metric")) {
+      return check("用了人工打分或临床专用指标的，至少是 1 分。",
+        "Human rating or a clinical-specific metric earns at least 1.");
+    }
   }
   const exp = expectedScore(id, all);
   if (exp === null || !hasScore(a) || a.score === exp) return null;
   if (id === "C2") return { expected: exp, zh: "C1 是 0 分时，C2 应为 0 分。", en: "With C1 = 0, C2 should be 0." };
+  if (["C12", "C13", "C15"].includes(id) && all.C16?.methods === NO_RESULTS) {
+    return { expected: 0, zh: "C16 记录为没有任何模型结果，这一条应为 0 分。", en: "C16 records no model results, so this score should be 0." };
+  }
   return { expected: exp,
     zh: `下面的记录对应 ${exp} 分，现在选的是 ${a.score} 分。`,
     en: `The recorded items point to ${exp}, but the score chosen is ${a.score}.` };
@@ -277,7 +312,7 @@ export function evidenceStatus(id, a) {
   if (!derived && !STATUS_CRITERIA.includes(id)) return "";
   if (a.score === 2) return "fully_reported";
   if (!derived) return a.status || "";
-  if (id === "C5") return a.maintenance === "yes" ? "reported" : "not_reported";
+  if (id === "C5") return a.maintenance === "yes" && a.storage !== "none" ? "reported" : "not_reported";
   return "not_reported";
 }
 
