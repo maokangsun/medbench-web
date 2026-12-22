@@ -111,24 +111,18 @@ export async function loadAuthProfile() {
   };
 }
 
-export function mapReviewRow(r) {
+// A rating as the public list returns it: the name typed by the rater, never the GitHub username.
+function mapRating(r) {
   return {
-    id: r.id,
-    bibkey: r.bibkey,
-    user_id: r.user_id,
-    github_username: r.github_username || "",
-    reviewer: r.reviewer || (r.github_username ? `@${r.github_username}` : "Reviewer"),
-    role: r.role || "Medical AI Researcher",
-    scores: {
-      clinical: Number(r.clinical),
-      trust: Number(r.trust),
-      usability: Number(r.usability),
-      discrimination: Number(r.discrimination),
+    ...r,
+    overall: Number(r.overall),
+    group_scores: {
+      usable: Number(r.usable),
+      trustworthy: Number(r.trustworthy),
+      interpretable: Number(r.interpretable),
     },
-    overall: Number(r.overall ?? (20 * (Number(r.clinical) + Number(r.trust) + Number(r.usability) + Number(r.discrimination)) / 4)),
-    comment: r.comment || "",
-    created_at: (r.created_at || "").slice(0, 10),
-    source: "supabase",
+    created_at: r.created_at || "",
+    updated_at: r.updated_at || "",
   };
 }
 
@@ -188,55 +182,30 @@ export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
   };
 }
 
-export async function fetchAllReviews() {
+async function rpc(name, args) {
   const sb = await getSupabase();
-  if (!sb) return {};
-  const { data, error } = await sb
-    .from("reviews")
-    .select("*")
-    .order("updated_at", { ascending: false })
-    .limit(5000);
+  const { data, error } = await sb.rpc(name, args);
   if (error) throw error;
+  return data;
+}
+
+// { bibkey: Rating[] }, newest first. See supabase/ratings.sql for who may read what.
+export async function fetchRatings() {
+  if (!isSupabaseConfigured()) return {};
   const byBib = {};
-  for (const row of data || []) {
-    const mapped = mapReviewRow(row);
-    byBib[mapped.bibkey] = byBib[mapped.bibkey] || [];
-    byBib[mapped.bibkey].push(mapped);
+  for (const row of (await rpc("list_ratings")) || []) {
+    (byBib[row.bibkey] = byBib[row.bibkey] || []).push(mapRating(row));
   }
   return byBib;
 }
 
-export async function upsertReview({ bibkey, reviewer, role, scores, comment }) {
-  const sb = await getSupabase();
-  const { data: sessData } = await sb.auth.getSession();
-  const uid = sessData?.session?.user?.id;
-  if (!uid) throw new Error("Sign in with GitHub required");
+export const fetchMyRating = bibkey => rpc("my_rating", { p_bibkey: bibkey });
+export const saveRating = payload => rpc("save_rating", { p: payload });
+export const deleteRating = id => rpc("delete_rating", { p_id: id });
 
-  const payload = {
-    bibkey,
-    user_id: uid,
-    reviewer,
-    role,
-    clinical: scores.clinical,
-    trust: scores.trust,
-    usability: scores.usability,
-    discrimination: scores.discrimination,
-    comment: comment || "",
-  };
-  const { data, error } = await sb
-    .from("reviews")
-    .upsert(payload, { onConflict: "bibkey,user_id" })
-    .select()
-    .single();
-  if (error) throw error;
-  return mapReviewRow(data);
-}
-
-export async function deleteReviewById(reviewId) {
-  const sb = await getSupabase();
-  const { error } = await sb.from("reviews").delete().eq("id", reviewId);
-  if (error) throw error;
-}
+// Admins only (checked in the database): includes github_username and the full answers.
+export const adminListRatings = async () => ((await rpc("admin_list_ratings")) || []).map(mapRating);
+export const adminSetRatingHidden = (id, hidden) => rpc("admin_set_rating_hidden", { p_id: id, p_hidden: hidden });
 
 export async function fetchSubmissions(maxCitations, maxCpm) {
   const sb = await getSupabase();

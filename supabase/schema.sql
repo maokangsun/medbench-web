@@ -42,10 +42,8 @@ create table if not exists public.profiles (
 alter table public.profiles enable row level security;
 
 drop policy if exists "Public can read basic profiles" on public.profiles;
-create policy "Public can read basic profiles"
-  on public.profiles for select
-  using (true);
--- No client insert/update/delete policies on profiles: trigger-only writes.
+-- No client policies on profiles: it holds GitHub usernames. Trigger-only writes,
+-- and reads only through functions (get_my_profile, admin_list_ratings).
 
 create or replace function public.handle_new_user()
 returns trigger
@@ -140,80 +138,7 @@ $$;
 revoke all on function public.get_my_profile() from public;
 grant execute on function public.get_my_profile() to authenticated;
 
--- ----------------------------------------------------------------------------
--- 4. Community Reviews Table (1 vote per user per benchmark, upsertable)
--- ----------------------------------------------------------------------------
-create table if not exists public.reviews (
-  id uuid primary key default gen_random_uuid(),
-  bibkey text not null check (char_length(bibkey) between 2 and 120),
-  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  github_username text not null default '',
-  reviewer text not null default 'Reviewer' check (char_length(reviewer) between 1 and 80),
-  role text not null default 'Medical AI Researcher' check (char_length(role) between 1 and 50),
-  clinical numeric(2,1) not null check (clinical >= 1.0 and clinical <= 5.0),
-  trust numeric(2,1) not null check (trust >= 1.0 and trust <= 5.0),
-  usability numeric(2,1) not null check (usability >= 1.0 and usability <= 5.0),
-  discrimination numeric(2,1) not null check (discrimination >= 1.0 and discrimination <= 5.0),
-  overall numeric(4,1) generated always as (round((clinical + trust + usability + discrimination) * 5.0, 1)) stored,
-  comment text not null default '' check (char_length(comment) <= 800),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint reviews_one_per_user_per_bench unique (bibkey, user_id)
-);
-
-create index if not exists idx_reviews_bibkey on public.reviews (bibkey);
-create index if not exists idx_reviews_created_at on public.reviews (created_at desc);
-
-create or replace function public.guard_review_write()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_gh text;
-begin
-  select github_username into v_gh from public.profiles where id = auth.uid();
-  new.user_id := auth.uid();
-  new.github_username := coalesce(v_gh, '');
-  new.updated_at := now();
-  if trim(coalesce(new.reviewer, '')) = '' then
-    new.reviewer := coalesce(nullif(v_gh, ''), 'GitHub User');
-  end if;
-  return new;
-end;
-$$;
-
-drop trigger if exists trg_guard_review_write on public.reviews;
-create trigger trg_guard_review_write
-  before insert or update on public.reviews
-  for each row execute function public.guard_review_write();
-
-alter table public.reviews enable row level security;
-
-drop policy if exists "Anyone can read reviews" on public.reviews;
-create policy "Anyone can read reviews"
-  on public.reviews for select
-  using (true);
-
-drop policy if exists "Authenticated users can insert own review" on public.reviews;
-create policy "Authenticated users can insert own review"
-  on public.reviews for insert
-  to authenticated
-  with check (auth.uid() = user_id);
-
-drop policy if exists "Users can update own review" on public.reviews;
-create policy "Users can update own review"
-  on public.reviews for update
-  to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
-
-drop policy if exists "Users or admin can delete review" on public.reviews;
-create policy "Users or admin can delete review"
-  on public.reviews for delete
-  to authenticated
-  using (auth.uid() = user_id or public.is_admin());
+-- 4. Human ratings live in ratings.sql. Run that file after this one.
 
 -- ----------------------------------------------------------------------------
 -- 5. Benchmark Submissions Table (Strict Pre-Moderation State Machine)
@@ -386,8 +311,8 @@ update public.submissions
 --     signed-in profile only through get_my_profile().
 -- ----------------------------------------------------------------------------
 grant usage on schema public to anon, authenticated;
-grant select on public.reviews, public.submissions to anon, authenticated;
-grant insert, update, delete on public.reviews, public.submissions to authenticated;
+grant select on public.submissions to anon, authenticated;
+grant insert, update, delete on public.submissions to authenticated;
 -- The submissions SELECT policy calls is_admin(), so anon must be able to run it
 -- (it returns false for anyone who is not signed in as an admin).
 grant execute on function public.is_admin() to anon, authenticated;

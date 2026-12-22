@@ -7,18 +7,22 @@ import {
   signInWithGitHub,
   signOut,
   loadAuthProfile,
-  fetchAllReviews,
-  upsertReview,
-  deleteReviewById,
+  fetchRatings,
+  deleteRating,
   fetchSubmissions,
   createPendingSubmission,
   moderateSubmission,
   deleteSubmissionById,
 } from "./supabase-client.js";
 import { RUBRIC_GROUPS, RUBRIC_CRITERIA, RUBRIC_SCHEMA, RUBRIC_DATE, RUBRIC_BRIEF, AUDIT_FLAGS, EVIDENCE_STATUS, EVIDENCE_STATUS_FULL, SHORTLIST_BLOCKING_FLAGS } from "./rubric.js";
+import { ROLE_OPTIONS, optionLabel } from "./rating-form.js";
+import { renderRatingsTab, renderRatersTab, resetAdmin } from "./admin.js";
+import { esc, safeHttpUrl, doiToUrl, paperUrl, showToast, csvCell, downloadText } from "./util.js";
 import { verifyPaperIdentifier, findDuplicateInCatalog, parsePaperIdentifier } from "./verifier.js";
 
 const LOCAL_STORAGE_KEY = "medbench_atlas_community_v1";
+const UI_KEY = "medbench_ui";              // language and theme carried to rate.html and back, this tab only
+const RETURN_KEY = "medbench_rate_return"; // set by rate.html before sign-in
 
 const WEIGHT_PRESETS = {
   balanced:  { llm: 45, human: 35, cit: 20 },
@@ -35,9 +39,10 @@ const state = {
   meta: null,
   baseItems: [],
   audits: {},
-  reviewsByBib: {},      // { bibkey: Review[] }
+  ratingsByBib: {},      // { bibkey: Rating[] }
   submittedItems: [],    // Publicly visible approved / local benchmarks
   allSubmissions: [],    // All submissions visible to current user/admin in Supabase mode
+  adminTab: "ratings",   // "ratings" | "raters" | "submissions"
   modFilter: "pending",  // "pending" | "approved" | "rejected" | "all"
   auth: {
     user: null,
@@ -70,14 +75,6 @@ const state = {
 };
 
 // ==================== Helpers ====================
-function esc(s) {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 function t(key) {
   return (UI_TEXT[state.lang] && UI_TEXT[state.lang][key]) || UI_TEXT.zh[key] || key;
 }
@@ -105,40 +102,8 @@ function shortAuthors(authors, max = 6) {
   return list.length > max ? `${list.slice(0, max).join(", ")}, et al.` : list.join(", ");
 }
 
-function paperUrl(item) {
-  return doiToUrl(item.doi) || (item.arxiv ? `https://arxiv.org/abs/${item.arxiv}` : "") || safeHttpUrl(item.url) || "";
-}
-
-function showToast(msg) {
-  const host = document.getElementById("toast-container");
-  const el = document.createElement("div");
-  el.className = "toast";
-  el.textContent = msg;
-  host.appendChild(el);
-  setTimeout(() => el.remove(), 3200);
-}
-
 function formatInt(n) {
   return Number(n || 0).toLocaleString("en-US");
-}
-
-// Only http(s) links are rendered, so user-supplied javascript:/data: URLs never become clickable.
-function safeHttpUrl(raw) {
-  try {
-    const u = new URL(String(raw || "").trim());
-    return u.protocol === "https:" || u.protocol === "http:" ? u.href : "";
-  } catch {
-    return "";
-  }
-}
-
-function doiToUrl(doi) {
-  if (!doi) return "";
-  if (doi.startsWith("http://") || doi.startsWith("https://")) return doi;
-  if (doi.toLowerCase().startsWith("10.48550/arxiv.")) {
-    return "https://arxiv.org/abs/" + doi.slice(15);
-  }
-  return "https://doi.org/" + doi;
 }
 
 function tierBadgeHTML(tier) {
@@ -213,14 +178,14 @@ function groupChipsHTML(groupScores) {
 async function refreshSupabaseData() {
   const [authRes, reviewsRes, subsRes] = await Promise.allSettled([
     loadAuthProfile(),
-    fetchAllReviews(),
+    fetchRatings(),
     fetchSubmissions(state.meta?.max_citations || 7472, state.meta?.max_cpm || 50),
   ]);
   const errors = [];
   if (authRes.status === "fulfilled") state.auth = authRes.value;
   else errors.push(authRes.reason);
   // On failure keep whatever was loaded before instead of blanking it.
-  if (reviewsRes.status === "fulfilled") state.reviewsByBib = reviewsRes.value;
+  if (reviewsRes.status === "fulfilled") state.ratingsByBib = reviewsRes.value;
   else errors.push(reviewsRes.reason);
   if (subsRes.status === "fulfilled") {
     state.allSubmissions = subsRes.value;
@@ -274,7 +239,6 @@ async function initData() {
           const apiData = await apiRes.json();
           if (apiData && apiData.ok) {
             state.backendMode = "api";
-            state.reviewsByBib = apiData.reviews || {};
             state.submittedItems = (apiData.submitted || []).map(withoutSelfReportedScores);
           }
         }
@@ -285,8 +249,7 @@ async function initData() {
 
     if (state.backendMode !== "api") {
       const savedRaw = localStorage.getItem(LOCAL_STORAGE_KEY);
-      const saved = savedRaw ? JSON.parse(savedRaw) : { reviews: {}, submitted: [] };
-      state.reviewsByBib = saved.reviews || {};
+      const saved = savedRaw ? JSON.parse(savedRaw) : { submitted: [] };
       state.submittedItems = (saved.submitted || []).map(withoutSelfReportedScores);
     }
   }
@@ -334,15 +297,10 @@ function renderFooterStats() {
   ].map(([n, label]) => `<div><dt>${label}</dt><dd>${formatInt(n)}</dd></div>`).join("");
 }
 
-function saveLocalFallback(newReviewBib, newReview, newSubmission) {
+function saveLocalFallback(newSubmission) {
   const savedRaw = localStorage.getItem(LOCAL_STORAGE_KEY);
-  const saved = savedRaw ? JSON.parse(savedRaw) : { reviews: {}, submitted: [] };
-  if (newReviewBib && newReview) {
-    saved.reviews[newReviewBib] = [newReview, ...(saved.reviews[newReviewBib] || [])];
-  }
-  if (newSubmission) {
-    saved.submitted = [newSubmission, ...(saved.submitted || [])];
-  }
+  const saved = savedRaw ? JSON.parse(savedRaw) : { submitted: [] };
+  saved.submitted = [newSubmission, ...(saved.submitted || [])];
   localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(saved));
 }
 
@@ -351,7 +309,7 @@ function getAllItemsEnriched() {
   const normW = normalizeWeights(state.weights);
   const all = [...state.submittedItems, ...state.baseItems];
   return all.map(item => {
-    const human = computeHumanStats(state.reviewsByBib[item.bibkey]);
+    const human = computeHumanStats(state.ratingsByBib[item.bibkey]);
     const { total, coverage } = computeTotalScore(item, human, normW);
     return {
       ...item,
@@ -591,12 +549,6 @@ function buildBibtex(item) {
   return `@${entryType}{${item.bibkey},\n${fields.map(([k, v]) => `  ${k} = {${v}}`).join(",\n")}\n}`;
 }
 
-function csvCell(v) {
-  let s = v === null || v === undefined ? "" : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;  // keep spreadsheet apps from running formulas
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
 function buildCsv(items) {
   const cols = [
     ["rank", (x, i) => i + 1],
@@ -624,17 +576,6 @@ function buildCsv(items) {
   const lines = [cols.map(c => c[0]).join(",")];
   items.forEach((x, i) => lines.push(cols.map(([, f]) => csvCell(f(x, i))).join(",")));
   return "﻿" + lines.join("\r\n") + "\r\n";
-}
-
-function downloadText(filename, text, mime) {
-  const blob = new Blob([text], { type: mime });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 function exportFiltered(kind) {
@@ -997,7 +938,7 @@ function renderAll() {
 
   if (state.activeDrawerBib) {
     const liveItem = allEnriched.find(x => x.bibkey === state.activeDrawerBib);
-    if (liveItem) renderDrawerContent(liveItem, false);
+    if (liveItem) renderDrawerContent(liveItem);
   }
 }
 
@@ -1064,6 +1005,7 @@ function renderAuthUI() {
     try {
       await signOut();
       state.auth = { user: null, profile: null, isAdmin: false };
+    resetAdmin();
       await signInWithGitHub({ selectAccount: true });
     } catch (err) {
       showToast(err.message || "Switch account failed");
@@ -1072,6 +1014,7 @@ function renderAuthUI() {
   document.getElementById("btn-github-logout")?.addEventListener("click", async () => {
     await signOut();
     state.auth = { user: null, profile: null, isAdmin: false };
+    resetAdmin();
     await refreshSupabaseData();
     renderAll();
     showToast(isZh ? "已退出当前站点登录（下次点击登录可选择其他 GitHub 账号）" : "Signed out (you can pick another GitHub account on next sign-in)");
@@ -1109,6 +1052,7 @@ function renderMySubmissionsBanner() {
   `;
   document.getElementById("btn-jump-mod")?.addEventListener("click", () => {
     state.view = "moderation";
+    state.adminTab = "submissions";
     document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.getAttribute("data-view") === "moderation"));
     document.querySelectorAll(".view-section").forEach(sec => sec.classList.toggle("active", sec.id === "view-moderation"));
     renderAll();
@@ -1129,14 +1073,38 @@ function selfChecklistPills(dims) {
 }
 
 function renderModerationView() {
-  const host = document.getElementById("moderation-content");
-  if (!host) return;
-  const isZh = state.lang === "zh";
-
+  const root = document.getElementById("moderation-content");
+  if (!root) return;
+  const zh = state.lang === "zh";
   if (state.backendMode !== "supabase" || !state.auth.isAdmin) {
-    host.innerHTML = `<div class="chart-card"><p class="small-muted">${isZh ? "仅已验证的管理员 GitHub 账号可访问审核队列。" : "Admin GitHub authentication required."}</p></div>`;
+    root.innerHTML = `<div class="chart-card"><p class="small-muted">${zh ? "只有管理员的 GitHub 账号可以打开控制台。" : "Admin GitHub authentication required."}</p></div>`;
     return;
   }
+  const pending = state.allSubmissions.filter(s => s.status === "pending").length;
+  const tabs = [
+    ["ratings", zh ? "评分" : "Ratings"],
+    ["raters", zh ? "打分人" : "Raters"],
+    ["submissions", `${zh ? "投稿审核" : "Submissions"}${pending ? ` (${pending})` : ""}`],
+  ];
+  root.innerHTML = `<div class="admin-tabs" role="tablist">${tabs.map(([k, l]) =>
+    `<button type="button" role="tab" class="admin-tab ${state.adminTab === k ? "active" : ""}" aria-selected="${state.adminTab === k}" data-admin-tab="${k}">${l}</button>`).join("")}</div><div id="admin-panel"></div>`;
+  root.querySelectorAll("[data-admin-tab]").forEach(b => b.addEventListener("click", () => {
+    state.adminTab = b.dataset.adminTab;
+    renderModerationView();
+  }));
+  const panel = document.getElementById("admin-panel");
+  const ctx = {
+    lang: state.lang,
+    items: new Map([...state.baseItems, ...state.submittedItems].map(x => [x.bibkey, x])),
+    onChange: async () => { await refreshSupabaseData(); renderAll(); },
+  };
+  if (state.adminTab === "ratings") renderRatingsTab(panel, ctx);
+  else if (state.adminTab === "raters") renderRatersTab(panel, ctx, () => { state.adminTab = "ratings"; renderModerationView(); });
+  else renderSubmissionsTab(panel);
+}
+
+function renderSubmissionsTab(host) {
+  const isZh = state.lang === "zh";
 
   const subs = state.allSubmissions;
   const cntPending = subs.filter(s => s.status === "pending").length;
@@ -1216,7 +1184,7 @@ function renderModerationView() {
   host.querySelectorAll("[data-mod-filter]").forEach(btn => {
     btn.addEventListener("click", () => {
       state.modFilter = btn.getAttribute("data-mod-filter");
-      renderModerationView();
+      renderSubmissionsTab(host);
     });
   });
 
@@ -1245,16 +1213,20 @@ function renderModerationView() {
   });
 }
 
-// ==================== Detail Drawer & Live Rating ====================
-function openDrawer(bibkey, scrollToRating = false) {
+// ==================== Detail Drawer ====================
+function openDrawer(bibkey) {
   const allEnriched = getAllItemsEnriched();
   const item = allEnriched.find(x => x.bibkey === bibkey);
   if (!item) return;
   state.activeDrawerBib = bibkey;
-  renderDrawerContent(item, scrollToRating);
+  renderDrawerContent(item);
   document.getElementById("detail-backdrop").classList.remove("hidden");
-  if (!scrollToRating) document.getElementById("drawer-body").scrollTop = 0;
+  document.getElementById("drawer-body").scrollTop = 0;
   document.body.style.overflow = "hidden";
+}
+
+function openRatePage(bibkey) {
+  window.location.href = `./rate.html?bib=${encodeURIComponent(bibkey)}`;
 }
 
 function closeDrawer() {
@@ -1263,7 +1235,7 @@ function closeDrawer() {
   document.body.style.overflow = "";
 }
 
-function renderDrawerContent(item, scrollToRating) {
+function renderDrawerContent(item) {
   const isZh = state.lang === "zh";
   const audit = state.audits[item.bibkey] || null;
   const doiUrl = doiToUrl(item.doi);
@@ -1360,43 +1332,10 @@ function renderDrawerContent(item, scrollToRating) {
     `;
   }
 
-  // Reviews List
-  const reviewsHTML = item._human.list.length
-    ? item._human.list.map(r => {
-        const canDelete = state.backendMode === "supabase" && state.auth.user && (state.auth.isAdmin || r.user_id === state.auth.user.id);
-        return `
-        <div class="review-card">
-          <div class="review-head">
-            <div>
-              <span class="review-author">${esc(r.reviewer)}</span>
-              ${r.github_username ? `<span class="mono" style="font-size:12px;color:var(--ink-muted);margin-left:4px;">@${esc(r.github_username)}</span>` : ""}
-              <span class="pill" style="margin-left:6px;">${esc(r.role)}</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span class="mono" style="font-weight:700;color:var(--second);">${r.overall.toFixed(1)} / 100 · <span style="color:var(--ink-muted);font-weight:400;">${esc(r.created_at)}</span></span>
-              ${canDelete ? `<button type="button" class="btn-link" style="color:var(--rose);font-size:12px;padding:0;" data-del-review="${esc(r.id)}">${isZh ? "删除" : "Delete"}</button>` : ""}
-            </div>
-          </div>
-          <div class="review-aspects">
-            <span>${isZh ? "临床相关性" : "Clinical"} ${r.scores.clinical}/5</span>
-            <span>${isZh ? "可信度" : "Trust"} ${r.scores.trust}/5</span>
-            <span>${isZh ? "易用" : "Usability"} ${r.scores.usability}/5</span>
-            <span>${isZh ? "区分度" : "Discrimination"} ${r.scores.discrimination}/5</span>
-          </div>
-          ${r.comment ? `<p class="review-comment">${esc(r.comment)}</p>` : ""}
-        </div>
-      `;
-      }).join("")
-    : `<p class="small-muted">${isZh ? "暂无人工评分，欢迎提交第一条临床或科研使用评价！" : "No human ratings yet. Be the first to rate this benchmark!"}</p>`;
-
-  const needGithubForRate = state.backendMode === "supabase" && !state.auth.user;
-  const existingMyReview = (state.backendMode === "supabase" && state.auth.user)
-    ? item._human.list.find(r => r.user_id === state.auth.user.id)
-    : null;
-  const initScores = existingMyReview?.scores || { clinical: 4, trust: 4, usability: 4, discrimination: 4 };
-  const initOverall = (20 * (initScores.clinical + initScores.trust + initScores.usability + initScores.discrimination) / 4).toFixed(1);
-  const defaultReviewerName = existingMyReview?.reviewer
-    || (state.auth.profile?.github_username ? `@${state.auth.profile.github_username}` : "");
+  const ratingsHTML = item._human.all.length
+    ? item._human.all.map(r => ratingCardHTML(r)).join("")
+    : `<p class="small-muted">${isZh ? "暂无人工评分，欢迎提交第一条！" : "No human ratings yet. Be the first to rate this benchmark!"}</p>`;
+  const myRating = item._human.all.find(r => r.is_mine);
 
   document.getElementById("drawer-body").innerHTML = `
     <div>
@@ -1427,7 +1366,7 @@ function renderDrawerContent(item, scrollToRating) {
       <div class="summary-tile">
         <div class="summary-tile-label">${isZh ? "人工评分" : "Human score"}</div>
         <div class="summary-tile-val" style="color:var(--second)">${item._human.score !== null ? item._human.score.toFixed(1) : "—"}</div>
-        <div class="summary-tile-sub">${item._human.count} ${isZh ? "条评分" : "ratings"}</div>
+        <div class="summary-tile-sub">${item._human.count} ${isZh ? "条评分" : item._human.count === 1 ? "rating" : "ratings"}</div>
       </div>
       <div class="summary-tile">
         <div class="summary-tile-label">${isZh ? "引用" : "Citations"}</div>
@@ -1440,65 +1379,25 @@ function renderDrawerContent(item, scrollToRating) {
 
     <div class="drawer-section" id="drawer-rating-section">
       <h3 class="drawer-section-title">
-        <span>${isZh ? "我要打分" : "Rate this benchmark"}</span>
-        <span class="mono ${needGithubForRate ? "hidden" : ""}" style="color:var(--second);" id="rate-live-preview">${initOverall} / 100</span>
+        <span>${isZh ? "给这个 benchmark 打分" : "Rate this benchmark"}</span>
+        <button type="button" class="btn btn-primary" data-rate-bib="${esc(item.bibkey)}">${myRating ? (isZh ? "修改我的评分" : "Edit my rating") : (isZh ? "开始打分" : "Start rating")}</button>
       </h3>
-      ${needGithubForRate ? `
-        <div class="auth-gate-box">
-          <span>${isZh ? "为防止脚本刷分，请先使用 GitHub 一键登录后提交评分（每人每个基准保留 1 条可修改评分）。" : "Please sign in with GitHub to submit a rating (1 updatable vote per benchmark)."}</span>
-          <button type="button" class="btn btn-xs btn-github" id="drawer-login-btn">${t("btnLoginGithub")}</button>
-        </div>
-      ` : ""}
-      <form class="rate-form ${needGithubForRate ? "hidden" : ""}" id="drawer-rate-form" data-bibkey="${esc(item.bibkey)}">
-        <div class="rate-sliders-grid">
-          <div class="rate-slider-box">
-            <div class="rate-slider-top"><span>${isZh ? "临床相关性" : "Clinical Relevance"}</span><span class="mono" id="rv-clinical">${initScores.clinical.toFixed(1)} / 5</span></div>
-            <input type="range" name="clinical" min="1" max="5" step="0.5" value="${initScores.clinical}" />
-          </div>
-          <div class="rate-slider-box">
-            <div class="rate-slider-top"><span>${isZh ? "标准答案可信度" : "Gold Standard Trust"}</span><span class="mono" id="rv-trust">${initScores.trust.toFixed(1)} / 5</span></div>
-            <input type="range" name="trust" min="1" max="5" step="0.5" value="${initScores.trust}" />
-          </div>
-          <div class="rate-slider-box">
-            <div class="rate-slider-top"><span>${isZh ? "易用与可复现" : "Usability & Repro"}</span><span class="mono" id="rv-usability">${initScores.usability.toFixed(1)} / 5</span></div>
-            <input type="range" name="usability" min="1" max="5" step="0.5" value="${initScores.usability}" />
-          </div>
-          <div class="rate-slider-box">
-            <div class="rate-slider-top"><span>${isZh ? "区分度与时效" : "Discrimination"}</span><span class="mono" id="rv-discrimination">${initScores.discrimination.toFixed(1)} / 5</span></div>
-            <input type="range" name="discrimination" min="1" max="5" step="0.5" value="${initScores.discrimination}" />
-          </div>
-        </div>
-        <div class="rate-identity-row">
-          <input type="text" name="reviewer" class="input-ctrl" value="${esc(defaultReviewerName)}" placeholder="${isZh ? "署名或昵称（可选，如 Dr. Wang）" : "Your name (optional, e.g. Dr. Wang)"}" />
-          <select name="role" class="input-ctrl">
-            <option value="Clinician" ${existingMyReview?.role === "Clinician" ? "selected" : ""}>${isZh ? "临床医生 · Clinician" : "Clinician"}</option>
-            <option value="Medical AI Researcher" ${!existingMyReview || existingMyReview?.role === "Medical AI Researcher" ? "selected" : ""}>${isZh ? "医学 AI 研究者 · Medical AI Researcher" : "Medical AI Researcher"}</option>
-            <option value="AI Engineer" ${existingMyReview?.role === "AI Engineer" ? "selected" : ""}>${isZh ? "算法工程师 · AI Engineer" : "AI Engineer"}</option>
-            <option value="Student / Learner" ${existingMyReview?.role === "Student / Learner" ? "selected" : ""}>${isZh ? "学生 · Student" : "Student / Learner"}</option>
-          </select>
-        </div>
-        <textarea name="comment" rows="2" class="input-ctrl" placeholder="${isZh ? "简短评语（可选）：例如临床场景贴合度、数据获取难度、是否存在答案噪声或饱和..." : "Short review note (optional): clinical fidelity, label noise, saturation, usability..."}">${esc(existingMyReview?.comment || "")}</textarea>
-        <div style="display:flex;justify-content:flex-end;">
-          <button type="submit" class="btn btn-primary">${existingMyReview ? (isZh ? "更新我的评分" : "Update My Rating") : (isZh ? "提交人工评分并实时更新排名" : "Submit Rating & Update Rank")}</button>
-        </div>
-      </form>
-
-      <div class="reviews-list">${reviewsHTML}</div>
+      <p class="small-muted">${isZh
+        ? "按 16 条标准逐条选 0、1 或 2 分，需要先通读论文。登录 GitHub 后即可提交，提交后可以修改。"
+        : "Score each of the 16 criteria 0, 1 or 2 after reading the paper. Sign in with GitHub to submit; you can edit your rating later."}</p>
+      <div class="reviews-list">${ratingsHTML}</div>
     </div>
   `;
 
-  document.getElementById("drawer-login-btn")?.addEventListener("click", async () => {
-    try { await signInWithGitHub(); } catch (err) { showToast(err.message || "Login failed"); }
-  });
-
   document.querySelectorAll("[data-del-review]").forEach(btn => {
     btn.addEventListener("click", async () => {
-      const rid = btn.getAttribute("data-del-review");
+      if (!confirm(isZh ? "删除你的这份评分？删除后无法恢复。" : "Delete your rating? This cannot be undone.")) return;
       try {
-        await deleteReviewById(rid);
+        await deleteRating(btn.getAttribute("data-del-review"));
+        resetAdmin();
         await refreshSupabaseData();
         renderAll();
-        showToast(isZh ? "已删除该评分记录" : "Review deleted");
+        showToast(isZh ? "已删除你的评分" : "Your rating was deleted");
       } catch (err) {
         showToast(err.message || "Delete failed");
       }
@@ -1512,77 +1411,32 @@ function renderDrawerContent(item, scrollToRating) {
     showToast(isZh ? "已复制 BibTeX 到剪贴板" : "BibTeX copied to clipboard");
   });
 
-  // Bind live rating preview & submission
-  const rateForm = document.getElementById("drawer-rate-form");
-  const updateRatePreview = () => {
-    const fd = new FormData(rateForm);
-    const c = Number(fd.get("clinical")), tr = Number(fd.get("trust")), u = Number(fd.get("usability")), d = Number(fd.get("discrimination"));
-    document.getElementById("rv-clinical").textContent = `${c.toFixed(1)} / 5`;
-    document.getElementById("rv-trust").textContent = `${tr.toFixed(1)} / 5`;
-    document.getElementById("rv-usability").textContent = `${u.toFixed(1)} / 5`;
-    document.getElementById("rv-discrimination").textContent = `${d.toFixed(1)} / 5`;
-    const ov = (20 * (c + tr + u + d) / 4).toFixed(1);
-    document.getElementById("rate-live-preview").textContent = `${ov} / 100`;
-  };
-  rateForm.addEventListener("input", updateRatePreview);
-  rateForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const fd = new FormData(rateForm);
-    const payload = {
-      bibkey: item.bibkey,
-      reviewer: String(fd.get("reviewer") || "").trim() || (isZh ? "匿名评审" : "Anonymous"),
-      role: String(fd.get("role") || "Medical AI Researcher"),
-      comment: String(fd.get("comment") || "").trim(),
-      scores: {
-        clinical: Number(fd.get("clinical")),
-        trust: Number(fd.get("trust")),
-        usability: Number(fd.get("usability")),
-        discrimination: Number(fd.get("discrimination")),
-      },
-    };
-    let createdReview = {
-      id: `local-${Date.now()}`,
-      ...payload,
-      overall: Math.round(20 * (payload.scores.clinical + payload.scores.trust + payload.scores.usability + payload.scores.discrimination) / 4 * 10) / 10,
-      created_at: new Date().toISOString().slice(0, 10),
-    };
+}
 
-    if (state.backendMode === "supabase") {
-      try {
-        await upsertReview(payload);
-        await refreshSupabaseData();
-        renderAll();
-        showToast(isZh ? `已保存您的评分 (${createdReview.overall} 分)！` : `Rating saved (${createdReview.overall}/100)!`);
-      } catch (err) {
-        showToast(err.message || "Failed to save rating");
-      }
-      return;
-    }
-
-    if (state.backendMode === "api") {
-      try {
-        const res = await fetch("/api/rate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json();
-        if (data.ok && data.review) createdReview = data.review;
-      } catch { /* fall back to local memory */ }
-    } else {
-      saveLocalFallback(item.bibkey, createdReview, null);
-    }
-
-    state.reviewsByBib[item.bibkey] = [createdReview, ...(state.reviewsByBib[item.bibkey] || [])];
-    renderAll();
-    showToast(isZh ? `评分已提交 (${createdReview.overall} 分)，综合排名已更新！` : `Rating submitted (${createdReview.overall}/100)! Leaderboard updated.`);
-  });
-
-  if (scrollToRating) {
-    setTimeout(() => {
-      document.getElementById("drawer-rating-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 60);
-  }
+// One public rating: the name the rater typed, never the GitHub username
+function ratingCardHTML(r) {
+  const isZh = state.lang === "zh";
+  return `
+    <div class="review-card">
+      <div class="review-head">
+        <div>
+          <span class="review-author">${esc(r.reviewer)}</span>
+          <span class="pill" style="margin-left:6px;">${esc(optionLabel(ROLE_OPTIONS, r.role, state.lang))}</span>
+          ${r.is_mine ? `<span class="pill pill-indigo">${isZh ? "我的评分" : "Your rating"}</span>` : ""}
+          ${r.hidden ? `<span class="pill pill-rose">${isZh ? "已被管理员隐藏，不计分" : "Hidden by an admin, not counted"}</span>` : ""}
+        </div>
+        <div class="review-total">
+          <span class="mono"><b>${r.overall.toFixed(1)} / 100</b> · ${esc(r.updated_at.slice(0, 10))}</span>
+          ${r.is_mine ? `<button type="button" class="btn-link" style="color:var(--rose);font-size:12px;padding:0;" data-del-review="${esc(r.id)}">${isZh ? "删除" : "Delete"}</button>` : ""}
+        </div>
+      </div>
+      <div class="rating-groups">${groupChipsHTML(r.group_scores)}</div>
+      <p class="review-comment"><span class="small-muted">${isZh ? "最大的顾虑：" : "Main concern:"}</span> ${esc(r.concern)}</p>
+      <details class="rating-details">
+        <summary>${isZh ? "16 条标准的得分" : "Scores for the 16 criteria"}</summary>
+        <div class="rating-score-grid">${RUBRIC_CRITERIA.map(c => `<span title="${esc(criterionLabel(c.id))}"><span class="score-pill ${scorePillClass(r.scores[c.id])}">${r.scores[c.id] ?? "—"}</span> ${c.id} ${esc(criterionLabel(c.id))}</span>`).join("")}</div>
+      </details>
+    </div>`;
 }
 
 // ==================== Compare Modal ====================
@@ -1839,11 +1693,13 @@ function bindEvents() {
   // Language & Theme toggles
   document.getElementById("btn-lang").addEventListener("click", () => {
     state.lang = state.lang === "zh" ? "en" : "zh";
+    saveUiPrefs();
     renderAll();
   });
 
   document.getElementById("btn-theme").addEventListener("click", () => {
     state.theme = state.theme === "light" ? "dark" : "light";
+    saveUiPrefs();
     document.documentElement.setAttribute("data-theme", state.theme);
   });
 
@@ -1968,12 +1824,12 @@ function bindEvents() {
   document.body.addEventListener("click", (e) => {
     const openEl = e.target.closest("[data-open-bib]");
     if (openEl) {
-      openDrawer(openEl.getAttribute("data-open-bib"), false);
+      openDrawer(openEl.getAttribute("data-open-bib"));
       return;
     }
     const rateEl = e.target.closest("[data-rate-bib]");
     if (rateEl) {
-      openDrawer(rateEl.getAttribute("data-rate-bib"), true);
+      openRatePage(rateEl.getAttribute("data-rate-bib"));
       return;
     }
     const cmpEl = e.target.closest("[data-toggle-cmp]");
@@ -2201,7 +2057,7 @@ function bindEvents() {
         if (data.ok && data.item) createdItem = data.item;
       } catch { /* fallback */ }
     } else {
-      saveLocalFallback(null, null, createdItem);
+      saveLocalFallback(createdItem);
     }
 
     state.submittedItems.unshift(createdItem);
@@ -2237,13 +2093,38 @@ function bindPreviewEvents() {
   });
 }
 
+function saveUiPrefs() {
+  sessionStorage.setItem(UI_KEY, JSON.stringify({ lang: state.lang, theme: state.theme }));
+}
+
+function loadUiPrefs() {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(UI_KEY)) || {};
+    if (p.lang === "zh" || p.lang === "en") state.lang = p.lang;
+    if (p.theme === "light" || p.theme === "dark") state.theme = p.theme;
+  } catch { /* keep the defaults */ }
+  document.documentElement.setAttribute("data-theme", state.theme);
+}
+
 async function boot() {
+  loadUiPrefs();
   applyI18n();
   try {
     await initData();
     bindEvents();
     bindPreviewEvents();
     renderAll();
+    // Sign-in started on the rating page but GitHub sent the user back here
+    const pendingRate = sessionStorage.getItem(RETURN_KEY);
+    if (pendingRate) {
+      sessionStorage.removeItem(RETURN_KEY);
+      if (state.auth.user) return openRatePage(pendingRate);
+    }
+    const open = new URLSearchParams(window.location.search).get("open"); // index.html?open=<bibkey>
+    if (open) {
+      window.history.replaceState({}, "", window.location.pathname);
+      openDrawer(open);
+    }
   } catch (err) {
     console.error("Failed to boot MedBench Atlas:", err);
     document.getElementById("leaderboard-tbody").innerHTML =

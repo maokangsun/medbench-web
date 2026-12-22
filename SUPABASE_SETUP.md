@@ -1,9 +1,11 @@
 # MedBench Atlas · Supabase + GitHub Pages 完整配置指南
 
+> **已经上线、只是更新到新版打分表：** 先在 Supabase 的 SQL Editor 里运行一次 `supabase/ratings.sql`，再推送网页代码。不用重跑 `schema.sql`。
+
 你已经在 Supabase 创建好了 **`medbench`** 项目。按照下面 **4 个步骤**（约 5 分钟）操作，即可让项目通过 `https://<你的用户名>.github.io/<仓库名>/` 对外开放，并同时具备：
-- 全网用户使用 GitHub 登录打分（每人每基准限 1 条可更新评分，防刷屏）
+- 全网用户使用 GitHub 登录打分（16 条标准，每人每基准 1 份，可修改）
 - 新 Benchmark 投稿自动核验 DOI / arXiv 与查重，并强制先进入 `pending` 审核队列
-- **仅你的管理员 GitHub 账号**登录后才可见「审核队列」并能一键通过/拒绝上线
+- **仅你的管理员 GitHub 账号**登录后才可见「控制台」，管理评分、查看打分人的 GitHub 用户名、审核投稿
 
 ---
 
@@ -17,7 +19,8 @@
    values ('你的GitHub用户名', 'Primary GitHub Admin')
    on conflict (github_username) do nothing;
    ```
-4. 点击 **Run** 执行。成功后，数据库会自动建好 `admin_allowlist`、`profiles`、`reviews`、`submissions` 四张表、行级安全规则（RLS）及访问授权（GRANT）。脚本可重复执行：更新后整份重新运行一次即可，不会删除已有评分和投稿；但会清空旧投稿里的自评分，以及不以 http(s) 开头的仓库链接。
+4. 点击 **Run** 执行。成功后，数据库会自动建好 `admin_allowlist`、`profiles`、`submissions` 三张表、行级安全规则（RLS）及访问授权（GRANT）。脚本可重复执行：更新后整份重新运行一次即可，不会删除已有投稿；但会清空旧投稿里的自评分，以及不以 http(s) 开头的仓库链接。
+5. 新建一个查询，把 `supabase/ratings.sql` 全选复制进去，再点 **Run**。它建立评分表和读写函数，也可以重复执行，不会删除已有评分。
 
 > ℹ️ **为什么这样设计最安全？**
 > 我们没有在前端硬编码管理员密码，也没有信任用户自己可篡改的 `user_metadata`；而是在 PostgreSQL 触发器里只采信 GitHub OAuth 首次注册时的真实身份，并由数据库的 `public.is_admin()` 函数在服务端校验权限。
@@ -64,7 +67,7 @@
    ```bash
    python3 web/server.py --port 8765
    ```
-   打开 `http://127.0.0.1:8765`，此时页面顶部会显示 `Cloud Persistence (Supabase)` 与 **GitHub 登录** 按钮；用你的管理员 GitHub 账号登录后，顶部导航栏会自动出现 **`审核队列`** 标签！
+   打开 `http://127.0.0.1:8765`，此时页面顶部会显示 `Cloud Persistence (Supabase)` 与 **GitHub 登录** 按钮；用你的管理员 GitHub 账号登录后，顶部导航栏会自动出现 **`控制台`** 标签！
 
 ---
 

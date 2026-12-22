@@ -6,15 +6,24 @@
 
 1. **GitHub Pages + Supabase 线上多用户审核模式（推荐公测）**
    - 详见 [SUPABASE_SETUP.md](file:///Users/sunmaokang/Downloads/medbench-audit/web/SUPABASE_SETUP.md)。
-   - 在 Supabase `medbench` 项目运行 `supabase/schema.sql`，填入 `js/config.js` 的公开 `SUPABASE_URL` 与 `SUPABASE_ANON_KEY`，即可实现：
-     - GitHub 一键登录打分（每人每基准 1 条可更新评分）
+   - 在 Supabase `medbench` 项目依次运行 `supabase/schema.sql` 和 `supabase/ratings.sql`，填入 `js/config.js` 的公开 `SUPABASE_URL` 与 `SUPABASE_ANON_KEY`，即可实现：
+     - GitHub 登录后按 16 条标准打分（每人每基准 1 份，可修改），见下方“打分与控制台”
      - 投稿时自动通过 OpenAlex / Crossref 核验 DOI/arXiv 并查重
-     - 投稿强制先入 `pending` 队列，仅管理员 GitHub 账号登录后可见「审核队列」并审批上线。
+     - 投稿强制先入 `pending` 队列，管理员在控制台审批后上线。
 2. **本地单机演示模式（零配置开箱即用）**
    ```bash
    python3 web/server.py --port 8765
    ```
-   浏览器打开 `http://127.0.0.1:8765`，社区打分与投稿会保存在 `web/data/community_state.json`。
+   浏览器打开 `http://127.0.0.1:8765`，投稿会保存在 `web/data/community_state.json`。打分只在 Supabase 模式下可用。
+
+## 打分与控制台
+
+- 在详情抽屉点“开始打分”，进入 `rate.html?bib=<bibkey>`。先填整体评价并确认，然后给 C1–C16 选 0/1/2 分。
+- 追问按需出现：只有 0/1 分才问证据状态，其他记录项看前面的回答。规则都在 `js/rating-form.js`，选项与填写版 Excel 一致。
+- 分数与记录不一致时只提醒，不拦截提交。草稿自动存在浏览器里。
+- 人工分是所有公开评分总分的平均；每份总分是三组得分的平均，由数据库计算。
+- 公开页面只显示打分人填写的姓名。GitHub 用户名只返回给管理员，由 `supabase/ratings.sql` 在数据库里限制。
+- 控制台（管理员登录后出现在顶部导航）有三个标签：评分（查看、隐藏、删除、导出 CSV）、打分人、投稿审核。
 
 ## 当上游审计数据更新时重新生成数据包
 
@@ -38,18 +47,24 @@ web/
 ├── SUPABASE_SETUP.md         # GitHub Pages + Supabase 完整上线配置指南
 ├── README.md                 # 本说明文件
 ├── server.py                 # 零依赖 Python 本地调试服务 + JSON 持久化 API
-├── index.html                # 主页面（排行榜 / 全景洞察 / 审计标准 / 管理员审核队列）
+├── index.html                # 主页面（排行榜 / 全景洞察 / 审计标准 / 管理员控制台）
+├── rate.html                 # 打分页
 ├── styles.css                # Clinical Editorial 浅/深色双主题设计系统
 ├── supabase/
-│   └── schema.sql            # PostgreSQL 建表、防刷触发器与 RLS 权限隔离策略
+│   ├── schema.sql            # 账号、管理员名单与投稿：建表、触发器与 RLS
+│   └── ratings.sql           # 评分表和读写函数（在 schema.sql 之后运行）
 ├── deploy-templates/
 │   ├── deploy-pages.yml      # 可选 GitHub Actions Pages 部署模板
 │   └── supabase-keepalive.yml# 防止 Supabase 免费版 7 天无访问休眠的保活定时任务
 ├── js/
 │   ├── config.js             # Supabase 公开配置（URL & anon key）
-│   ├── supabase-client.js    # Supabase 登录、评分与审核状态机接口封装
+│   ├── supabase-client.js    # Supabase 登录、评分与投稿审核接口
 │   ├── verifier.js           # OpenAlex / Crossref CORS 直连核验与本地查重
-│   ├── app.js                # 交互主控（筛选、排序、抽屉详情、打分、对比、提交、审核）
+│   ├── app.js                # 交互主控（筛选、排序、抽屉详情、对比、提交、审核）
+│   ├── rate.js               # 打分页
+│   ├── rating-form.js        # 打分表的问题、选项、追问条件与一致性检查
+│   ├── admin.js              # 控制台的评分与打分人标签、CSV 导出
+│   ├── util.js               # 共用小工具（转义、链接、CSV、提示）
 │   ├── scoring.js            # 透明加权综合分 & Top 3 推荐引擎
 │   ├── charts.js             # 原生 SVG 趋势图、方向分布、四象限散点图、16 条标准得分分布
 │   ├── i18n.js               # 中/英双语词典与方向分类

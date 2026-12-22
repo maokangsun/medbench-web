@@ -29,12 +29,11 @@ def load_state():
             with open(STATE_PATH, encoding="utf-8") as fp:
                 data = json.load(fp)
             if isinstance(data, dict):
-                data.setdefault("reviews", {})
                 data.setdefault("submitted", [])
                 return data
         except Exception:
             pass
-    return {"reviews": {}, "submitted": []}
+    return {"submitted": []}
 
 
 def save_state(state):
@@ -89,38 +88,6 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             payload = self._read_json()
         except Exception as e:
             self._send_json(400, {"ok": False, "error": f"Invalid JSON: {e}"})
-            return
-
-        if parsed.path == "/api/rate":
-            bibkey = str(payload.get("bibkey") or "").strip()
-            scores = payload.get("scores") or {}
-            if not bibkey:
-                self._send_json(400, {"ok": False, "error": "Missing bibkey"})
-                return
-            try:
-                cl = max(1.0, min(5.0, float(scores.get("clinical", 3))))
-                tr = max(1.0, min(5.0, float(scores.get("trust", 3))))
-                us = max(1.0, min(5.0, float(scores.get("usability", 3))))
-                di = max(1.0, min(5.0, float(scores.get("discrimination", 3))))
-            except (TypeError, ValueError):
-                self._send_json(400, {"ok": False, "error": "Scores must be numeric 1-5"})
-                return
-
-            review = {
-                "id": f"rev-{dt.datetime.now().strftime('%Y%m%d%H%M%S%f')}",
-                "reviewer": (str(payload.get("reviewer") or "").strip()[:60]) or "Anonymous Reviewer",
-                "role": (str(payload.get("role") or "Medical AI Researcher").strip()[:40]),
-                "affiliation": (str(payload.get("affiliation") or "").strip()[:80]),
-                "scores": {"clinical": cl, "trust": tr, "usability": us, "discrimination": di},
-                "overall": round(20.0 * (cl + tr + us + di) / 4.0, 1),
-                "comment": str(payload.get("comment") or "").strip()[:600],
-                "created_at": dt.date.today().isoformat(),
-            }
-            with STATE_LOCK:
-                state = load_state()
-                state["reviews"].setdefault(bibkey, []).insert(0, review)
-                save_state(state)
-            self._send_json(200, {"ok": True, "review": review})
             return
 
         if parsed.path == "/api/submit":

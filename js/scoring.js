@@ -1,44 +1,15 @@
 // Transparent scoring & recommendation engine for MedBench Atlas
 
-export function computeHumanStats(reviews) {
-  const list = reviews || [];
-  if (!list.length) {
-    return {
-      score: null,
-      count: 0,
-      clinicianCount: 0,
-      aspects: null,
-      list: [],
-    };
-  }
-  let sumOverall = 0;
-  let sumC = 0, sumT = 0, sumU = 0, sumD = 0;
-  let clinCount = 0;
-  for (const r of list) {
-    const sc = r.scores || {};
-    const c = Number(sc.clinical ?? 3);
-    const t = Number(sc.trust ?? 3);
-    const u = Number(sc.usability ?? 3);
-    const d = Number(sc.discrimination ?? 3);
-    const ov = typeof r.overall === "number" ? r.overall : 20 * (c + t + u + d) / 4;
-    sumOverall += ov;
-    sumC += c; sumT += t; sumU += u; sumD += d;
-    if ((r.role || "").toLowerCase().includes("clinician") || (r.role || "").includes("医生")) {
-      clinCount += 1;
-    }
-  }
-  const n = list.length;
+// Human score = mean of the visible ratings' totals (each total: mean of the three group scores,
+// as in the LLM audit). A rating hidden by an admin is listed only for its author and never counted.
+export function computeHumanStats(ratings) {
+  const all = ratings || [];
+  const list = all.filter(r => !r.hidden);
   return {
-    score: Math.round((sumOverall / n) * 10) / 10,
-    count: n,
-    clinicianCount: clinCount,
-    aspects: {
-      clinical: Math.round((sumC / n) * 10) / 10,
-      trust: Math.round((sumT / n) * 10) / 10,
-      usability: Math.round((sumU / n) * 10) / 10,
-      discrimination: Math.round((sumD / n) * 10) / 10,
-    },
+    score: list.length ? Math.round(list.reduce((sum, r) => sum + r.overall, 0) / list.length * 10) / 10 : null,
+    count: list.length,
     list,
+    all,
   };
 }
 
