@@ -313,8 +313,33 @@ update public.submissions
 --     signed-in profile only through get_my_profile().
 -- ----------------------------------------------------------------------------
 grant usage on schema public to anon, authenticated;
-grant select on public.submissions to anon, authenticated;
+-- Everyone may read these columns only. user_id, submitter_github, reviewed_by and review_note
+-- are left out: RLS cannot hide columns, so they are read through submission_private() below.
+revoke all on public.submissions from anon, authenticated;
+grant select (id, bibkey, name, title, category, venue, year, doi, repo_url, role, task, citations,
+  modalities, data_access, submitted_by, doi_verified, doi_meta, status, reviewed_at, created_at)
+  on public.submissions to anon, authenticated;
 grant insert, update, delete on public.submissions to authenticated;
+
+-- The hidden columns: an admin gets them for every row, a submitter only for their own rows and
+-- without the reviewer's name. One JSON value, so the API's 1,000-row limit does not cut it short.
+create or replace function public.submission_private()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', s.id, 'is_mine', s.user_id = auth.uid(), 'submitter_github', s.submitter_github,
+    'reviewed_by', case when a.ok then s.reviewed_by end, 'review_note', s.review_note
+  )), '[]'::jsonb)
+  from public.submissions s, (select public.is_admin() as ok) a
+  where a.ok or s.user_id = auth.uid();
+$$;
+revoke all on function public.submission_private() from public, anon, authenticated;
+grant execute on function public.submission_private() to authenticated;
+
 -- The submissions SELECT policy calls is_admin(), so anon must be able to run it
 -- (it returns false for anyone who is not signed in as an admin).
 grant execute on function public.is_admin() to anon, authenticated;

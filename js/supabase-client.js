@@ -128,18 +128,20 @@ function mapRating(r) {
 
 export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
   const citations = Number(s.citations || 0);
-  const cNorm = 100 * Math.log10(1 + citations) / Math.log10(1 + Math.max(1, maxCitations));
+  // Capped at 100: a submitted paper can have more citations than any paper in the list
+  const norm = (x, max) => Math.min(100, 100 * Math.log10(1 + x) / Math.log10(1 + Math.max(1, max)));
+  const cNorm = norm(citations, maxCitations);
   // Monthly rate from the publication date if the lookup gave one, else from the middle of the year
   const start = Date.parse(s.doi_meta?.published || `${s.year}-07-01`);
   const months = Math.max(1, (Date.now() - start) / (30.4375 * 864e5) || 12);
   const cpm = Math.round((100 * citations) / months) / 100;
-  const vNorm = 100 * Math.log10(1 + cpm) / Math.log10(1 + Math.max(1, maxCpm));
+  const vNorm = norm(cpm, maxCpm);
   const citationScore = Math.round((0.65 * cNorm + 0.35 * vNorm) * 10) / 10;
 
   return {
     id: s.bibkey,
     submission_id: s.id,
-    user_id: s.user_id,
+    is_mine: Boolean(s.is_mine),
     bibkey: s.bibkey,
     name: s.name,
     resource_name: s.name,
@@ -203,14 +205,34 @@ export const deleteRating = id => rpc("delete_rating", { p_id: id });
 export const adminListRatings = async () => ((await rpc("admin_list_ratings")) || []).map(mapRating);
 export const adminSetRatingHidden = (id, hidden) => rpc("admin_set_rating_hidden", { p_id: id, p_hidden: hidden });
 
+// Columns everyone may read; the rest comes from submission_private(). Keep in step with schema.sql.
+const PUBLIC_COLUMNS = "id,bibkey,name,title,category,venue,year,doi,repo_url,role,task,citations,modalities,"
+  + "data_access,submitted_by,doi_verified,doi_meta,status,reviewed_at,created_at";
+
+// Submitter's GitHub username, review note and "is this mine", for the rows the caller may know them of
+async function fetchPrivateFields(sb) {
+  const { data: sess } = await sb.auth.getSession();
+  const uid = sess?.session?.user?.id;
+  if (!uid) return new Map();
+  let { data, error } = await sb.rpc("submission_private");
+  if (error?.code === "PGRST202") {   // the function is not in the database yet: schema.sql still to be run again
+    ({ data, error } = await sb.from("submissions").select("id,user_id,submitter_github,reviewed_by,review_note"));
+    data = (data || []).map(r => ({ ...r, is_mine: r.user_id === uid }));
+  }
+  if (error) throw error;
+  return new Map((data || []).map(r => [r.id, r]));
+}
+
 export async function fetchSubmissions(maxCitations, maxCpm) {
   const sb = await getSupabase();
   if (!sb) return [];
+  const priv = fetchPrivateFields(sb);
+  priv.catch(() => {});   // reported by the await below
   const rows = [];
   for (;;) {   // the API returns at most 1,000 rows per request
     const { data, error } = await sb
       .from("submissions")
-      .select("*")
+      .select(PUBLIC_COLUMNS)
       .order("created_at", { ascending: false })
       .order("id")
       .range(rows.length, rows.length + 999);
@@ -218,7 +240,8 @@ export async function fetchSubmissions(maxCitations, maxCpm) {
     rows.push(...(data || []));
     if ((data || []).length < 1000) break;
   }
-  return rows.map(row => mapSubmissionRow(row, maxCitations, maxCpm));
+  const extra = await priv;
+  return rows.map(row => mapSubmissionRow({ ...row, ...extra.get(row.id) }, maxCitations, maxCpm));
 }
 
 async function signedInUserId(sb) {
@@ -256,9 +279,9 @@ function submissionRow(payload, uid, suffix = "") {
 export async function createPendingSubmission(payload, maxCitations, maxCpm) {
   const sb = await getSupabase();
   const row = submissionRow(payload, await signedInUserId(sb));
-  const { data, error } = await sb.from("submissions").insert(row).select().single();
+  const { data, error } = await sb.from("submissions").insert(row).select(PUBLIC_COLUMNS).single();
   if (error) throw error;
-  return mapSubmissionRow(data, maxCitations, maxCpm);
+  return mapSubmissionRow({ ...data, is_mine: true }, maxCitations, maxCpm);
 }
 
 // Batch import. Returns one entry per payload: "" when stored, otherwise the error message.
@@ -299,7 +322,7 @@ export async function moderateSubmission(submissionId, status, reviewNote = "") 
     .from("submissions")
     .update({ status, review_note: reviewNote })
     .eq("id", submissionId)
-    .select()
+    .select("id")
     .single();
   if (error) throw error;
   return data;

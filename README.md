@@ -22,7 +22,8 @@
 - 追问按需出现：只有 0/1 分才问证据状态，其他记录项看前面的回答。规则都在 `js/rating-form.js`，选项与填写版 Excel 一致。
 - 分数与记录不一致时只提醒，不拦截提交。草稿自动存在浏览器里。
 - 人工分是所有公开评分总分的平均；每份总分是三组得分的平均，由数据库计算。
-- 公开页面只显示打分人填写的姓名。GitHub 用户名只返回给管理员，由 `supabase/ratings.sql` 在数据库里限制。
+- 公开页面只显示打分人填写的姓名。GitHub 用户名只返回给管理员（投稿人能看到自己的），评分由 `supabase/ratings.sql`、投稿由 `supabase/schema.sql` 在数据库里限制。
+- 数据存放：论文名单是仓库里的 `data/catalog.json`，引用量是 `data/citations_live.json`；新提交的论文在 Supabase 的 `submissions` 表，人工评分在 `ratings` 表，这两张表不会写回仓库。
 - 控制台（管理员登录后出现在顶部导航）有五个标签：评分（查看、隐藏、删除、导出 CSV）、打分人、投稿审核（可勾选后批量通过或拒绝）、批量导入、引用更新。
 - 标注阶段的上限：每人 24 小时最多新增 200 份评分、200 篇投稿，待审核投稿最多 200 篇，管理员不限。要改时，修改 `supabase/schema.sql` 和 `supabase/ratings.sql` 里的 `c_limit`，再在 Supabase 重新运行这两个文件。
 
@@ -72,10 +73,10 @@ web/
 │   ├── schema.sql            # 账号、管理员名单与投稿：建表、触发器与 RLS
 │   └── ratings.sql           # 评分表和读写函数（在 schema.sql 之后运行）
 ├── .github/workflows/
-│   └── update-citations.yml  # 每周更新引用数并重新发布
+│   ├── update-citations.yml  # 每周更新引用数并重新发布
+│   └── supabase-keepalive.yml# 每天读 4 次数据库，防止 Supabase 免费版因不活跃被暂停
 ├── deploy-templates/
-│   ├── deploy-pages.yml      # 可选 GitHub Actions Pages 部署模板
-│   └── supabase-keepalive.yml# 防止 Supabase 免费版 7 天无访问休眠的保活定时任务
+│   └── deploy-pages.yml      # 可选 GitHub Actions Pages 部署模板
 ├── js/
 │   ├── config.js             # Supabase 公开配置（URL & anon key）
 │   ├── supabase-client.js    # Supabase 登录、评分与投稿审核接口

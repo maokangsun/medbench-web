@@ -149,6 +149,15 @@ async function fetchDataCiteByDoi(doi) {
   };
 }
 
+// The list takes papers first made public from December 2022 on. A date of 1 January often means
+// that only the year is known, so then the year alone decides.
+export function beforeWindow(meta, year) {
+  const date = meta?.published || "";
+  if (date && !date.endsWith("-01-01")) return date < "2022-12-01";
+  const y = Number(meta?.year || year);
+  return y > 0 && y < 2022;
+}
+
 const fallbackLookup = doi => (doi.startsWith("10.48550/arxiv.") ? fetchDataCiteByDoi(doi) : fetchCrossrefByDoi(doi));
 
 /**

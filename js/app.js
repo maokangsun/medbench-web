@@ -21,7 +21,7 @@ import { renderRatingsTab, renderRatersTab, fillSubmissionRatings, searchRatings
 import { renderBatchTab } from "./batch-import.js";
 import { loadCatalog, applyLive, citationCreditHTML, drawerCitationHTML, renderCitationsTab } from "./citations.js";
 import { esc, safeHttpUrl, doiToUrl, paperUrl, showToast, csvCell, downloadText } from "./util.js";
-import { verifyPaperIdentifier, buildDuplicateIndex, findDuplicateInCatalog, parsePaperIdentifier } from "./verifier.js";
+import { verifyPaperIdentifier, beforeWindow, buildDuplicateIndex, findDuplicateInCatalog, parsePaperIdentifier } from "./verifier.js";
 
 const LOCAL_STORAGE_KEY = "medbench_atlas_community_v1";
 const UI_KEY = "medbench_ui";              // language and theme carried to rate.html and back, this tab only
@@ -1037,7 +1037,7 @@ function renderMySubmissionsBanner() {
   // Papers still to be scored come first and stay listed after approval (not for admins, who import in bulk)
   const toScore = s => s.status !== "rejected" && !rated(s);
   const mine = state.allSubmissions
-    .filter(s => s.user_id === state.auth.user.id && (s.status !== "approved" || (!state.auth.isAdmin && toScore(s))))
+    .filter(s => s.is_mine && (s.status !== "approved" || (!state.auth.isAdmin && toScore(s))))
     .sort((a, b) => toScore(b) - toScore(a));
   if (!mine.length) {
     banner.classList.add("hidden");
@@ -1679,13 +1679,22 @@ function closeSubmitModal() {
   document.body.style.overflow = "";
 }
 
+// First public before the list's time window
+function showTooEarly(when) {
+  const banner = document.getElementById("doi-verify-banner");
+  banner.className = "verify-banner warn";
+  banner.textContent = state.lang === "zh"
+    ? `这篇论文发表于 ${when}，早于收录范围（2022 年 12 月起），不能添加。`
+    : `This paper cannot be added: it was published before December 2022, where this list starts (${when}).`;
+}
+
 function buildSubmissionPayload() {
   const form = document.getElementById("submit-form");
   const fd = new FormData(form);
   const modalities = [...document.querySelectorAll("#sub-modalities input:checked")].map(x => x.value);
   const citations = Math.max(0, Number(fd.get("citations") || 0));
   const maxCit = state.meta?.max_citations || 7472;
-  const cNorm = Math.round((100 * Math.log10(1 + citations) / Math.log10(1 + maxCit)) * 10) / 10;
+  const cNorm = Math.min(100, Math.round((100 * Math.log10(1 + citations) / Math.log10(1 + maxCit)) * 10) / 10);
 
   return {
     name: String(fd.get("name") || "").trim(),
@@ -1977,6 +1986,7 @@ function bindEvents() {
       if (m.venue && !venueInp.value.trim()) venueInp.value = m.venue;
       if (m.year) yearInp.value = String(m.year);
       if (typeof m.citations === "number") citInp.value = String(m.citations);
+      if (beforeWindow(m)) return showTooEarly(m.published || m.year);
 
       banner.className = "verify-banner ok";
       banner.textContent = isZh
@@ -2025,9 +2035,18 @@ function bindEvents() {
       return;
     }
 
-    // Automatic duplicate guard before writing
     const existingAll = [...state.allSubmissions, ...state.submittedItems, ...state.baseItems];
     const parsedId = parsePaperIdentifier(payload.doi);
+    // The lookup result counts only while the DOI is the one that was checked
+    const checked = state.submitVerifyState;
+    const doiMeta = checked.doiVerified && checked.doiMeta.canonicalDoi === (parsedId.doi || payload.doi) ? checked.doiMeta : {};
+    if (beforeWindow(doiMeta, payload.year)) {
+      showTooEarly(doiMeta.published || doiMeta.year || payload.year);
+      document.getElementById("doi-verify-banner").scrollIntoView({ block: "center" });
+      return;
+    }
+
+    // Automatic duplicate guard before writing
     const dup = findDuplicateInCatalog(existingAll, {
       doi: parsedId.doi || payload.doi,
       arxivId: parsedId.arxivId,
@@ -2048,10 +2067,7 @@ function bindEvents() {
           {
             ...payload,
             doi: parsedId.doi || payload.doi,
-            // Drop the lookup result if the DOI was edited after it was checked
-            doi_meta: state.submitVerifyState.doiVerified
-              && state.submitVerifyState.doiMeta.canonicalDoi === (parsedId.doi || payload.doi)
-              ? state.submitVerifyState.doiMeta : {},
+            doi_meta: doiMeta,
           },
           state.meta?.max_citations || 7472,
           state.meta?.max_cpm || 50

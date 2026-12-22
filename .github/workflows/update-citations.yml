@@ -2,7 +2,6 @@
 # Optional repository secrets (Settings -> Secrets and variables -> Actions):
 #   OPENALEX_API_KEY  free key from https://openalex.org/settings/api
 #   S2_API_KEY        free key from https://www.semanticscholar.org/product/api
-# Reading the approved submissions also keeps the free Supabase project from being paused.
 
 name: Update citations
 

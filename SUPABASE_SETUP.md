@@ -83,11 +83,9 @@ cd ~/Desktop/medbench-atlas-site
 # 2. 移除仅本地 Python 调试用的文件
 rm -f server.py data/community_state.json
 
-# 3. （强烈推荐）启用每 5 天保活脚本，防止 Supabase 免费版 7 天无访问休眠
-mkdir -p .github/workflows
-cp deploy-templates/supabase-keepalive.yml .github/workflows/supabase-keepalive.yml
+# 保活任务 .github/workflows/supabase-keepalive.yml 随仓库一起推送后自动生效，无需设置密钥
 
-# 4. 推送到你在 GitHub 新建的公开仓库（例如 medbench-atlas）
+# 3. 推送到你在 GitHub 新建的公开仓库（例如 medbench-atlas）
 git init -b main
 git add .
 git commit -m "Launch MedBench Atlas with Supabase moderation"
