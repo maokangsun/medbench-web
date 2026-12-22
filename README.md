@@ -18,13 +18,17 @@
 
 ## 当上游审计数据更新时重新生成数据包
 
-当你在主项目完成更多论文的 v1.5 审计或更新引用缓存后，只需运行：
+当审计流程写入新的审计记录，或更新了引用数据后，运行：
 
 ```bash
 python3 web/scripts/build_dataset.py
 ```
 
-该脚本**只读** `../data/`，自动重新生成 `web/data/catalog.json` 与 `web/data/audits.json`。
+该脚本**只读**上游数据，重新生成 `web/data/catalog.json`：名单取自 `search_filter/final_list/audit_master.csv`（审计总表），资源与任务描述取自 `search_filter/data/subdir/input.jsonl`。旧名单的审计结果和数据都不再使用。
+
+审计结果按打分审计表（`audit/scoring_form/`，以中文 Word 版为准；网页用的规则在 `js/rubric.js`）写在 `web/data/audits.json`，以 bibkey 为键。每条记录包含 16 条标准（C1–C16）各自的分数 0/1/2、证据状态、原文摘录和位置，格式见 `scripts/build_dataset.py` 开头的说明。构建脚本只读这个文件，据此计算：
+- 三组得分（可用、可信、可解释，0–100%）和总分（三组平均）；
+- 提示标记：C1 = 0 为“不可获取”，C2 = 0 为“无法评测”，另有“快照日不可用”和“发表时已接近满分”。前三种标记的基准不进入推荐。
 
 ## 文件结构
 
@@ -34,7 +38,7 @@ web/
 ├── SUPABASE_SETUP.md         # GitHub Pages + Supabase 完整上线配置指南
 ├── README.md                 # 本说明文件
 ├── server.py                 # 零依赖 Python 本地调试服务 + JSON 持久化 API
-├── index.html                # 主页面（排行榜 / 全景洞察 / v1.5 标准 / 管理员审核队列）
+├── index.html                # 主页面（排行榜 / 全景洞察 / 审计标准 / 管理员审核队列）
 ├── styles.css                # Clinical Editorial 浅/深色双主题设计系统
 ├── supabase/
 │   └── schema.sql            # PostgreSQL 建表、防刷触发器与 RLS 权限隔离策略
@@ -47,11 +51,13 @@ web/
 │   ├── verifier.js           # OpenAlex / Crossref CORS 直连核验与本地查重
 │   ├── app.js                # 交互主控（筛选、排序、抽屉详情、打分、对比、提交、审核）
 │   ├── scoring.js            # 透明加权综合分 & Top 3 推荐引擎
-│   ├── charts.js             # 原生 SVG 雷达图、趋势图、四象限散点图、21 维热力分布
-│   └── i18n.js               # 中/英双语词典与 v1.5 21 维度审计量表元数据
+│   ├── charts.js             # 原生 SVG 趋势图、方向分布、四象限散点图、16 条标准得分分布
+│   ├── i18n.js               # 中/英双语词典与方向分类
+│   └── rubric.js             # 打分审计表的 16 条标准、提示标记与证据状态（审计标准页、抽屉、对比、自审清单共用）
 ├── scripts/
 │   └── build_dataset.py      # 上游真实数据只读编译脚本
 └── data/
-    ├── catalog.json          # 2,138 篇真实医学基准目录 + 引用数 + 审计摘要
-    └── audits.json           # 80 篇详细审计记录（70 篇 v1.4/1.5 + 10 篇 Pilot v0.8）
+    ├── catalog.json          # 审计总表 2,319 篇 + 引用数 + 主方向
+    ├── citations_manual.csv  # 总表缺引用数的论文，人工或补查得到的引用数填在这里，重跑构建脚本生效
+    └── audits.json           # 审计记录（尚未审计，目前为空；构建脚本只读不写）
 ```

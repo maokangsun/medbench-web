@@ -90,22 +90,25 @@ export function computeTotalScore(item, humanStats, weights) {
   return { total: Math.round(C * 0.62 * 10) / 10, coverage: "catalog_only" };
 }
 
+// Criteria worth naming when a benchmark scores 2 on them, in display order
+const REASON_CRITERIA = [
+  ["C11", "临床效度证据", "Clinical validity evidence"],
+  ["C8", "医学专业人员构建", "Built by clinicians"],
+  ["C6", "可靠的参考标准", "Reliable reference standard"],
+  ["C10", "测试数据独立", "Independent test data"],
+  ["C9", "评分方法适合任务", "Suitable scoring method"],
+  ["C1", "数据可获取", "Data obtainable"],
+  ["C3", "评测代码公开", "Evaluation code released"],
+  ["C15", "分层与稳健性分析", "Stratified & robustness analysis"],
+  ["C12", "报告置信区间", "Confidence intervals"],
+];
+
 export function buildRecommendationReasons(item, humanStats, lang = "zh") {
   const reasons = [];
-  const hl = item.highlights || [];
-  const map = {
-    clinician_full:    { zh: "全量临床核验 RS1=2", en: "Full Clinician Check" },
-    multi_annotator:   { zh: "多人独立标注 RS3=2", en: "Multi-Rater" },
-    agreement_stat:    { zh: "一致性统计 RS5=2", en: "Agreement Reported" },
-    clinical_baseline: { zh: "临床基线 CV2=2", en: "Clinician Baseline" },
-    leakage_guard:     { zh: "防泄漏划分 EV1=2", en: "Leakage-Safe Split" },
-    external_val:      { zh: "独立外部验证 EV2=2", en: "External Validation" },
-    open_data:         { zh: "数据公开 TR1=2", en: "Open Data" },
-    eval_code:         { zh: "评测代码 TR2=2", en: "Eval Code" },
-  };
-  for (const k of hl) {
-    if (map[k] && reasons.length < 3) {
-      reasons.push({ text: map[k][lang], positive: true });
+  const cs = item.criteria_scores || {};
+  for (const [id, zh, en] of REASON_CRITERIA) {
+    if (cs[id] === 2 && reasons.length < 3) {
+      reasons.push({ text: `${lang === "zh" ? zh : en} ${id}=2`, positive: true });
     }
   }
   if (item.citations >= 300 && reasons.length < 4) {
@@ -119,16 +122,17 @@ export function buildRecommendationReasons(item, humanStats, lang = "zh") {
       positive: true,
     });
   }
-  if (item.items_released && !hl.includes("open_data") && reasons.length < 4) {
-    reasons.push({ text: lang === "zh" ? "数据已发布" : "Data Released", positive: false });
-  }
   return reasons.slice(0, 4);
 }
 
+// These flags keep a benchmark out of every shortlist
+const BLOCKING_FLAGS = ["not_obtainable", "not_evaluable", "snapshot_unavailable"];
+
 export function pickTopRecommendations(enrichedItems, auditedFirst = true) {
-  if (!enrichedItems.length) return [];
-  const audited = enrichedItems.filter(x => x.llm_score !== null);
-  const pool = auditedFirst && audited.length >= 3 ? audited : enrichedItems;
+  const eligible = enrichedItems.filter(x => !(x.flags || []).some(f => BLOCKING_FLAGS.includes(f)));
+  if (!eligible.length) return [];
+  const audited = eligible.filter(x => x.llm_score !== null);
+  const pool = auditedFirst && audited.length >= 3 ? audited : eligible;
   const sorted = [...pool].sort((a, b) => {
     if (auditedFirst) {
       const aAud = a.llm_score !== null ? 1 : 0;

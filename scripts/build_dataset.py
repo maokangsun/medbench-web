@@ -1,17 +1,31 @@
 #!/usr/bin/env python3
 """
-Compile real medbench-audit data (read-only from ../data/) into compact JSON files
-for the MedBench Atlas Beta Web App inside web/data/.
+Compile the benchmark list into compact JSON files for the MedBench Atlas Beta Web App.
+
+Inputs (read-only):
+  - search_filter/final_list/audit_master.csv : the audit master list (in-frame venues +
+    high-cited preprints), with main direction and imaging domain labels
+  - search_filter/data/subdir/input.jsonl     : resource and task descriptions recorded at
+    full-text review, used for the display name and the task line
+  - web/data/citations_manual.csv             : citation counts filled in by hand (or by a later
+    lookup) for papers that have none in the master list; used only where the master list is empty
+  - web/data/audits.json                      : audit records under the scoring form (SCHEMA below),
+    keyed by bibkey, written by the audit pipeline. Empty until the audit is run. One record:
+      {"schema": "form-2026-12-10", "audited_at": "YYYY-MM-DD",
+       "criteria": {"C1": {"score": 0|1|2, "status": "reported|not_reported",
+                           "quote": "shortest supporting text", "loc": "p. 4, Table 2"}, ... "C16": {...}},
+       "snapshot_unavailable": false,          # link check on the snapshot date
+       "saturation": {"best": 92.1, "max": 100, "baseline": 25}}   # optional, extracted separately
+    "status" answers, for scores below 2, whether the paper reported what the next level needs;
+    C11, C12, C15 and C16 carry none. Criteria and rules: web/js/rubric.js.
 
 Outputs (strictly inside web/data/):
-  - web/data/catalog.json         : All 2,138 medical AI benchmark papers + citations + audit summaries
-  - web/data/audits.json          : Full 21-dimension v1.4/v1.5 audit facts, scores & verbatim quotes (70 papers)
-                                    + v0.8 pilot audit records (10 papers)
+  - web/data/catalog.json : every paper on the master list + citations + direction labels
+  (web/data/audits.json is read only; the page also reads it to show quotes per criterion)
 """
 
 import csv
 import datetime as dt
-import glob
 import json
 import math
 import os
@@ -23,352 +37,205 @@ ROOT_DIR = os.path.dirname(WEB_DIR)
 OUT_DIR = os.path.join(WEB_DIR, "data")
 os.makedirs(OUT_DIR, exist_ok=True)
 
-SNAPSHOT_DATE = dt.date(2026, 11, 1)
+MASTER_CSV = os.path.join(ROOT_DIR, "search_filter", "final_list", "audit_master.csv")
+WINDOW_END = "2026-10-31"  # last day of the list's time window (first public 2022-12-01 to 2026-10-31)
+SUBDIR_INPUT = os.path.join(ROOT_DIR, "search_filter", "data", "subdir", "input.jsonl")
+MANUAL_CITATIONS = os.path.join(OUT_DIR, "citations_manual.csv")
 
-# --- Exact v1.5 scoring rules mirrored from scripts/audit_rules.py ---
-NA = "NA"
-DOMAINS = {
-    "CV": ["CV2", "CV3"],
-    "DP": ["DP1", "DP2", "DP3", "DP4"],
-    "RS": ["RS1", "RS2", "RS3", "RS4", "RS5", "RS6", "RS7"],
-    "EV": ["EV1", "EV2", "EV3", "EV4", "EV5"],
-    "TR": ["TR1", "TR2", "TR3"],
+GENERIC_HEADS = ("a ", "an ", "the ", "this ", "our ", "new ", "novel ", "dataset", "benchmark", "corpus", "large ", "first ")
+
+
+def short_head(text, max_len=40, max_words=6):
+    """Leading name in 'Name: description' / 'Name, a ...' / 'Name (ABBR) ...', or None."""
+    text = (text or "").strip().strip("“”\"'")
+    if not text:
+        return None
+    m = re.match(r"^(.{2,%d}?)(?:\s*[:,—]\s|\s+\(|\s+-\s)" % max_len, text)
+    head = (m.group(1) if m else (text if len(text) <= max_len else "")).strip().strip("“”\"'")
+    if not head or len(head) > max_len or len(head.split()) > max_words:
+        return None
+    if head[0].islower() or head.lower().startswith(GENERIC_HEADS):
+        return None
+    return head
+
+
+def display_name(title, described):
+    for d in described:
+        h = short_head(d.get("resource"))
+        if h:
+            return h
+    h = short_head(title, max_len=32, max_words=4)
+    if h:
+        return h
+    return title[:64] + ("…" if len(title) > 64 else "")
+
+
+def mid_date(first_public):
+    """First-public date; an interval 'a..b' or a bare year is taken at its midpoint."""
+    s = (first_public or "").strip()
+    if ".." in s:
+        a, b = (dt.date.fromisoformat(x) for x in s.split(".."))
+        return a + (b - a) / 2
+    if re.fullmatch(r"\d{4}", s):
+        return dt.date(int(s), 7, 2)
+    return dt.date.fromisoformat(s) if s else None
+
+
+def load_manual_citations():
+    """bibkey -> (citations, looked_up date) for rows with a number filled in."""
+    out = {}
+    if not os.path.exists(MANUAL_CITATIONS):
+        return out
+    with open(MANUAL_CITATIONS, encoding="utf-8-sig") as fp:
+        for r in csv.DictReader(fp):
+            c = (r.get("citations") or "").strip()
+            if c.isdigit():
+                day = (r.get("looked_up") or "").strip()
+                out[r["bibkey"].strip()] = (int(c), dt.date.fromisoformat(day) if day else dt.date.today())
+    return out
+
+
+# Rule set the audit records must follow; keep equal to RUBRIC_SCHEMA in web/js/rubric.js.
+SCHEMA = "form-2026-12-10"
+NO_STATUS = {"C11", "C12", "C15", "C16"}
+
+# Three equally weighted groups with fixed denominators.
+GROUPS = {
+    "usable": ["C1", "C2", "C3", "C4", "C5"],
+    "trustworthy": ["C6", "C7", "C8", "C9", "C10", "C11"],
+    "interpretable": ["C12", "C13", "C14", "C15", "C16"],
 }
-ALL_DIMS = [d for dims in DOMAINS.values() for d in dims]
-
-
-def score_v15(f, has_cv3=True):
-    s = {}
-    s["CV2"] = 2 if f.get("clinician_baseline") or f.get("real_world_validation") else (1 if f.get("clinician_judged_relevance") else 0)
-    if has_cv3 and "reference_baseline" in f:
-        s["CV3"] = {"none": 0, "trivial": 1, "input_ablation": 2}[f["reference_baseline"]]
-    else:
-        s["CV3"] = NA
-    s["DP1"] = (2 if f.get("period_or_version_stated") else 1) if f.get("source_named") else 0
-    s["DP2"] = {"none": 0, "criteria": 1, "criteria_with_counts": 2}[f["selection_detail"]]
-    people = f.get("human_subject_data", False)
-    s["DP3"] = {"none": 0, "partial": 1, "quantitative": 2}[f["demographics"]] if people else NA
-    s["DP4"] = (int(bool(f.get("ethics_statement"))) + int(bool(f.get("privacy_statement")))) if people else NA
-    new = bool(f.get("new_human_reference_work"))
-    s["RS1"] = {"none": 0, "advice_only": 1, "sample": 1, "all": 2}[f["clinician_check"]] if new else NA
-    s["RS2"] = (int(f.get("annotator_n") is not None) + int(bool(f.get("annotator_profession")))) if new else NA
-    s["RS3"] = {"not_stated": 0, "one": 0, "multi_some": 1, "multi_all": 2}[f["readers_per_item"]] if new else NA
-    s["RS4"] = {"none": 0, "described": 1, "full_available": 2}[f["annotation_protocol"]] if new else NA
-    s["RS5"] = {"none": 0, "raw_or_qualitative": 1, "statistic": 2}[f["agreement"]] if new else NA
-    s["RS6"] = {"none": 0, "discussion": 1, "explicit_rule": 2}[f["disagreement_rule"]] if new and f.get("readers_per_item") in ("multi_some", "multi_all") else NA
-    s["RS7"] = {"none": 0, "sample_or_nonclinician": 1, "all_clinician": 2}[f["automated_check"]] if f.get("automated_reference") != "none" else NA
-    design, unit = f.get("eval_design"), f.get("split_unit")
-    if design == "not_stated":
-        s["EV1"] = 0
-    elif design == "test_only":
-        s["EV1"] = 2 if f.get("leakage_control") else 1
-    else:
-        s["EV1"] = 2 if f.get("leakage_control") or unit in ("patient_or_subject", "site") else 1
-    s["EV2"] = {"none": 0, "shift_or_perturbation": 1, "independent_external": 2}[f["external_evaluation"]]
-    s["EV3"] = {"none": 0, "variability": 1, "interval_or_test": 2}[f["uncertainty"]]
-    s["EV4"] = {"none": 0, "non_demographic": 1, "demographic_or_site": 2}[f["subgroup_analysis"]]
-    s["EV5"] = {"none": 0, "partial": 1, "validated": 2}[f["scorer_validation"]] if f.get("scorer_type") != "deterministic" else NA
-    s["TR1"] = {"public": 2, "registered": 2, "on_request": 1, "not_available": 0, "not_stated": 0}[f["data_access"]]
-    s["TR2"] = {"none": 0, "model_only": 1, "evaluation": 2}[f["code_available"]]
-    s["TR3"] = {"none": 0, "generic": 1, "specific": 2}[f["limitations"]]
-    return s
-
-
-def summarize_scores(dim_scores):
-    domain_pct = {}
-    for dom, dims in DOMAINS.items():
-        vals = [dim_scores[d] for d in dims if isinstance(dim_scores.get(d), int)]
-        domain_pct[dom] = round(100.0 * sum(vals) / (2 * len(vals)), 1) if vals else None
-    all_vals = [dim_scores[d] for d in ALL_DIMS if isinstance(dim_scores.get(d), int)]
-    overall = round(100.0 * sum(all_vals) / (2 * len(all_vals)), 1) if all_vals else None
-    return overall, domain_pct, len(all_vals)
-
-
-def parse_date(date_str, year_str):
-    s = (date_str or "").strip()
-    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
-    if m:
-        try:
-            return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-        except ValueError:
-            pass
-    m = re.match(r"^(\d{4})-(\d{2})", s)
-    if m:
-        try:
-            return dt.date(int(m.group(1)), int(m.group(2)), 15)
-        except ValueError:
-            pass
-    if year_str and str(year_str).isdigit():
-        return dt.date(int(year_str), 6, 15)
-    return dt.date(2025, 1, 1)
-
-
-def load_citation_caches():
-    oa = {}
-    oa_path = os.path.join(ROOT_DIR, "data", "tier", "openalex_cache.jsonl")
-    if os.path.exists(oa_path):
-        with open(oa_path, encoding="utf-8") as fp:
-            for line in fp:
-                o = json.loads(line)
-                val = o.get("value")
-                if isinstance(val, dict) and val.get("cited") is not None:
-                    oa[o["key"].strip().lower()] = int(val["cited"])
-    s2 = {}
-    s2_path = os.path.join(ROOT_DIR, "data", "tier", "s2_cache.jsonl")
-    if os.path.exists(s2_path):
-        with open(s2_path, encoding="utf-8") as fp:
-            for line in fp:
-                o = json.loads(line)
-                val = o.get("value")
-                if isinstance(val, dict) and val.get("cited") is not None:
-                    s2[o["key"].strip().lower()] = int(val["cited"])
-    return oa, s2
+CRITERIA = [c for ids in GROUPS.values() for c in ids]
+SATURATION_THRESHOLD = 0.1  # provisional
 
 
 def load_audits():
-    audits = {}
-    sources = [
-        ("v1.5_gt", os.path.join(ROOT_DIR, "data", "audit", "gt")),
-        ("v1.5_test", os.path.join(ROOT_DIR, "data", "audit", "claude_v1.5_test")),
-    ]
-    for src_tag, folder in sources:
-        if not os.path.isdir(folder):
+    """bibkey -> audit record; records with another schema or missing criteria are dropped."""
+    path = os.path.join(OUT_DIR, "audits.json")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as fp:
+        raw = json.load(fp) or {}
+    out = {}
+    for bib, rec in raw.items():
+        crit = (rec or {}).get("criteria") or {}
+        if rec.get("schema") != SCHEMA or any(not isinstance((crit.get(c) or {}).get("score"), int) for c in CRITERIA):
+            print(f"  skipped audit record {bib}: not a complete {SCHEMA} record")
             continue
-        for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
-            bib = os.path.basename(path)[:-5]
-            with open(path, encoding="utf-8") as fp:
-                rec = json.load(fp)
-            facts = rec.get("facts", {})
-            has_cv3 = "reference_baseline" in facts
-            dim_scores = score_v15(facts, has_cv3=has_cv3)
-            overall, domain_pct, n_scored = summarize_scores(dim_scores)
-            desc = rec.get("descriptors", {})
-            evid = rec.get("evidence", {})
-            audits[bib] = {
-                "schema": "v1.5" if has_cv3 else "v1.4",
-                "source": src_tag,
-                "llm_score": overall,
-                "domain_scores": domain_pct,
-                "n_scored_dims": n_scored,
-                "dimensions": dim_scores,
-                "evidence": {d: evid.get(d) for d in ALL_DIMS if evid.get(d)},
-                "descriptors": {
-                    "resource_type": desc.get("resource_type"),
-                    "data_relation": desc.get("data_relation") or [],
-                    "modalities": desc.get("modalities") or [],
-                    "input_modalities": desc.get("input_modalities") or [],
-                    "item_composition": desc.get("item_composition"),
-                    "task_types": desc.get("task_types") or [],
-                    "clinical_stage": desc.get("clinical_stage") or [],
-                    "specialties": desc.get("specialties") or [],
-                    "languages": desc.get("languages") or [],
-                    "data_origin": desc.get("data_origin") or [],
-                    "countries": desc.get("countries") or [],
-                    "n_centers": desc.get("n_centers"),
-                    "n_patients": desc.get("n_patients"),
-                    "n_items": desc.get("n_items"),
-                    "n_test_items": desc.get("n_test_items"),
-                    "interaction": desc.get("interaction"),
-                    "n_methods_evaluated": desc.get("n_methods_evaluated"),
-                    "metrics": desc.get("metrics") or [],
-                    "best_result": desc.get("best_result"),
-                    "evaluated_llms": desc.get("evaluated_llms") or [],
-                    "generator_models": desc.get("generator_models") or [],
-                    "generator_overlap": desc.get("generator_overlap"),
-                    "judge_models": desc.get("judge_models") or [],
-                    "judge_overlap": desc.get("judge_overlap"),
-                    "llm_eval_disclosure": desc.get("llm_eval_disclosure") or [],
-                },
-                "key_facts": {
-                    "reference_sources": facts.get("reference_sources") or [],
-                    "clinician_check": facts.get("clinician_check"),
-                    "annotator_n": facts.get("annotator_n"),
-                    "annotator_profession": facts.get("annotator_profession") or [],
-                    "readers_per_item": facts.get("readers_per_item"),
-                    "agreement": facts.get("agreement"),
-                    "agreement_value": facts.get("agreement_value"),
-                    "automated_reference": facts.get("automated_reference"),
-                    "eval_design": facts.get("eval_design"),
-                    "split_unit": facts.get("split_unit"),
-                    "leakage_control": facts.get("leakage_control"),
-                    "external_evaluation": facts.get("external_evaluation"),
-                    "data_access": facts.get("data_access"),
-                    "code_available": facts.get("code_available"),
-                    "license_stated": facts.get("license_stated"),
-                },
-            }
+        out[bib] = rec
+    return out
 
-    # Also ingest the 10 iconic pilot v0.8 records (only if not already in v1.4/v1.5)
-    pilot_path = os.path.join(ROOT_DIR, "data", "pilot", "ground_truth.csv")
-    if os.path.exists(pilot_path):
-        v08_dims = ["C1", "C2", "C3", "C4", "C5", "A1", "A2", "A3", "A4", "L2", "L3", "K1", "U1", "U4"]
-        with open(pilot_path, encoding="utf-8-sig") as fp:
-            for row in csv.DictReader(fp):
-                bib = row["bibkey"].strip()
-                if bib in audits:
-                    continue
-                dims = {}
-                for d in v08_dims:
-                    v = (row.get(d) or "").strip()
-                    dims[d] = int(v) if v.isdigit() else NA
-                vals = [v for v in dims.values() if isinstance(v, int)]
-                overall = round(100.0 * sum(vals) / (2 * len(vals)), 1) if vals else None
-                # Approximate domain mapping for visual radar compatibility (clearly marked pilot_v08)
-                def avg_of(keys):
-                    vs = [dims[k] for k in keys if isinstance(dims.get(k), int)]
-                    return round(100.0 * sum(vs) / (2 * len(vs)), 1) if vs else None
-                domain_pct = {
-                    "CV": avg_of(["U1"]),
-                    "DP": avg_of(["K1", "L3"]),
-                    "RS": avg_of(["C1", "C2", "C3", "C4", "C5", "A1", "L2"]),
-                    "EV": avg_of(["A2", "A3", "A4"]),
-                    "TR": avg_of(["U4"]),
-                }
-                audits[bib] = {
-                    "schema": "pilot_v0.8",
-                    "source": "pilot_gt_v0.8",
-                    "llm_score": overall,
-                    "domain_scores": domain_pct,
-                    "n_scored_dims": len(vals),
-                    "dimensions": dims,
-                    "evidence": {},
-                    "descriptors": {
-                        "resource_type": row.get("unit_type") or "benchmark",
-                        "modalities": [x for x in (row.get("modality") or "").split("|") if x],
-                        "task_types": [x for x in (row.get("answer_format") or "").split("|") if x],
-                        "clinical_stage": [x for x in (row.get("scenario") or "").split("|") if x],
-                        "specialties": [],
-                        "data_origin": [x for x in (row.get("input_source") or "").split("|") if x],
-                        "interaction": row.get("interaction") or "static",
-                        "metrics": [x for x in (row.get("evaluation_protocol") or "").split("|") if x],
-                    },
-                    "key_facts": {
-                        "reference_sources": [x for x in (row.get("gold_source") or "").split("|") if x],
-                        "annotator_n": int(row["n_clinicians"]) if (row.get("n_clinicians") or "").isdigit() else None,
-                        "verification_fraction": float(row["verification_fraction"]) if row.get("verification_fraction") else None,
-                        "data_access": "public" if dims.get("U4") == 2 else ("on_request" if dims.get("U4") == 1 else "not_stated"),
-                    },
-                }
-    return audits
+
+def derive_audit(rec):
+    """Group scores (0-100), total (mean of groups) and flags from one audit record."""
+    scores = {c: rec["criteria"][c]["score"] for c in CRITERIA}
+    groups = {g: round(100.0 * sum(scores[c] for c in ids) / (2 * len(ids)), 1) for g, ids in GROUPS.items()}
+    total = round(sum(groups.values()) / len(groups), 1)
+    flags = []
+    if scores["C1"] == 0:
+        flags.append("not_obtainable")
+    if scores["C2"] == 0:
+        flags.append("not_evaluable")
+    if rec.get("snapshot_unavailable"):
+        flags.append("snapshot_unavailable")
+    sat = rec.get("saturation") or {}
+    best, top, base = (to_float(sat.get(k)) for k in ("best", "max", "baseline"))
+    if None not in (best, top, base) and top - base > 0 and (top - best) / (top - base) < SATURATION_THRESHOLD:
+        flags.append("saturated")
+    not_reported = sum(1 for c in CRITERIA if lost_unreported(rec, c))
+    return scores, groups, total, flags, not_reported
+
+
+def lost_unreported(rec, c):
+    """True when criterion c scored below 2 because the paper did not report what was needed."""
+    r = rec["criteria"][c]
+    return c not in NO_STATUS and r["score"] < 2 and r.get("status") == "not_reported"
+
+
+def to_float(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def main():
-    oa, s2 = load_citation_caches()
-    audits = load_audits()
-
-    csv_path = os.path.join(ROOT_DIR, "data", "final", "benchmarks_final.csv")
-    with open(csv_path, encoding="utf-8-sig") as fp:
+    with open(MASTER_CSV, encoding="utf-8-sig") as fp:
         rows = list(csv.DictReader(fp))
+    described = {}
+    with open(SUBDIR_INPUT, encoding="utf-8") as fp:
+        for line in fp:
+            o = json.loads(line)
+            described[o["bibkey"]] = o.get("described") or []
+
+    audits = load_audits()
+    manual = load_manual_citations()
 
     catalog = []
     for r in rows:
         bib = r["bibkey"].strip()
-        doi = (r.get("doi") or "").strip()
-        doi_l = doi.lower()
-
-        cit_vals = []
-        if r.get("citations") and r["citations"].strip().isdigit():
-            cit_vals.append(int(r["citations"].strip()))
-        if doi_l:
-            if doi_l in oa:
-                cit_vals.append(oa[doi_l])
-            if ("doi:" + doi_l) in s2:
-                cit_vals.append(s2["doi:" + doi_l])
-            if doi_l.startswith("10.48550/arxiv."):
-                aid = "arxiv:" + doi_l.replace("10.48550/arxiv.", "")
-                if aid in s2:
-                    cit_vals.append(s2[aid])
-        citations = max(cit_vals) if cit_vals else 0
-        cit_known = bool(cit_vals)
-
-        pub_date = parse_date(r.get("first_posted"), r.get("year"))
-        months_alive = max(1.0, (SNAPSHOT_DATE - pub_date).days / 30.4375)
-        if r.get("citations_per_month"):
-            try:
-                cpm = round(float(r["citations_per_month"]), 2)
-            except ValueError:
-                cpm = round(citations / months_alive, 2)
-        else:
-            cpm = round(citations / months_alive, 2)
-
-        audit = audits.get(bib)
-        res_name = (r.get("resource_name") or "").strip()
         title = (r.get("title") or "").strip()
-        display_name = res_name if res_name else (title[:64] + ("…" if len(title) > 64 else ""))
-
-        # Extract compact highlights for table & recommendation badges
-        highlights = []
-        modalities = []
-        data_access = "public" if r.get("items_released") == "True" else "not_stated"
-        if audit:
-            dims = audit["dimensions"]
-            modalities = audit["descriptors"].get("modalities", [])[:4]
-            if audit["schema"].startswith("v1."):
-                data_access = audit["key_facts"].get("data_access") or data_access
-                if dims.get("RS1") == 2:
-                    highlights.append("clinician_full")
-                if dims.get("RS3") == 2:
-                    highlights.append("multi_annotator")
-                if dims.get("RS5") == 2:
-                    highlights.append("agreement_stat")
-                if dims.get("CV2") == 2:
-                    highlights.append("clinical_baseline")
-                if dims.get("EV1") == 2:
-                    highlights.append("leakage_guard")
-                if dims.get("EV2") == 2:
-                    highlights.append("external_val")
-                if dims.get("TR1") == 2:
-                    highlights.append("open_data")
-                if dims.get("TR2") == 2:
-                    highlights.append("eval_code")
-            else:
-                # pilot v0.8
-                if dims.get("C3") == 2:
-                    highlights.append("clinician_full")
-                if dims.get("C4") == 2:
-                    highlights.append("multi_annotator")
-                if dims.get("A1") == 2 or dims.get("A3") == 2:
-                    highlights.append("agreement_stat")
-                if dims.get("U4") == 2:
-                    highlights.append("open_data")
-
+        desc = described.get(bib, [])
+        name = display_name(title, desc)
+        cit_raw = (r.get("citations") or "").strip()
+        cit_known = cit_raw.isdigit()
+        cpm = to_float(r.get("per_month"))
+        cit_source = "master" if cit_known else ""
+        if not cit_known and bib in manual:
+            c, day = manual[bib]
+            start = mid_date(r.get("first_public"))
+            months = max(1.0, (day - start).days / 30.4375) if start else 1.0
+            cit_raw, cit_known, cpm, cit_source = str(c), True, c / months, "manual"
+        year = (r.get("year") or "").strip()
         catalog.append({
-            "id": r.get("benchmark_id", bib).strip() or bib,
+            "id": bib,
             "bibkey": bib,
-            "name": display_name,
-            "resource_name": res_name,
+            "name": name,
+            "resource_name": name if name != title else "",
+            "resource_desc": (desc[0].get("resource") or "").strip() if desc else "",
             "title": title,
-            "year": int(r["year"]) if (r.get("year") or "").isdigit() else None,
-            "first_posted": (r.get("first_posted") or "").strip(),
-            "venue": (r.get("venue") or "").strip(),
-            "doi": doi,
-            "category": (r.get("medical_category") or "其他医学").strip(),
-            "role": (r.get("benchmark_role") or "").strip(),
-            "tier": (r.get("evidence_tier") or "peer_reviewed").strip(),
-            "task": (r.get("task") or "").strip(),
-            "tags": [t for t in (r.get("tags") or "").split(";") if t],
-            "llm_evaluated": r.get("llm_evaluated") == "True",
-            "language_component": r.get("language_component") == "True",
-            "items_released": r.get("items_released") == "True",
-            "data_access": data_access,
-            "citations": citations,
+            "authors": (r.get("authors") or "").strip(),
+            "year": int(year) if year.isdigit() else None,
+            "first_posted": (r.get("first_public") or "").strip(),
+            "date_uncertain": (r.get("date_uncertain") or "").strip() == "yes",
+            "half": (r.get("half") or "").strip(),
+            "venue": (r.get("venue_short") or r.get("venue") or "").strip(),
+            "venue_full": (r.get("venue") or "").strip(),
+            "venue_type": (r.get("venue_type") or "").strip(),
+            "doi": (r.get("doi") or "").strip(),
+            "arxiv": (r.get("arxiv") or "").strip(),
+            "url": (r.get("url") or "").strip(),
+            "category": (r.get("main_direction") or "other").strip(),
+            "imaging_domain": (r.get("imaging_domain") or "none").strip(),
+            "multi_direction": (r.get("multi_direction") or "").strip() == "yes",
+            "tier": (r.get("tier") or "in_frame").strip(),
+            "task": (desc[0].get("task") or "").strip() if desc else "",
+            "fulltext_version": (r.get("fulltext_version") or "").strip(),
+            "data_access": "not_stated",
+            "citations": int(cit_raw) if cit_known else 0,
             "cit_known": cit_known,
-            "cpm": cpm,
-            "audit_status": audit["schema"] if audit else "pending",
-            "llm_score": audit["llm_score"] if audit else None,
-            "domain_scores": audit["domain_scores"] if audit else None,
-            "n_scored_dims": audit["n_scored_dims"] if audit else 0,
-            "modalities": modalities,
-            "highlights": highlights,
-            "quotes": {
-                "resource": (r.get("resource_quote") or "").strip(),
-                "test_rule": (r.get("test_rule_quote") or "").strip(),
-                "reference": (r.get("reference_quote") or "").strip(),
-                "result": (r.get("result_quote") or "").strip(),
-            },
+            "cit_source": cit_source,
+            "cpm": round(cpm, 2) if cpm is not None else 0.0,
+            "audit_status": "pending",
+            "llm_score": None,
+            "group_scores": None,
+            "criteria_scores": None,
+            "flags": [],
+            "n_not_reported": 0,
+            "modalities": [],
         })
+        if bib in audits:
+            scores, groups, total, flags, n_nr = derive_audit(audits[bib])
+            catalog[-1].update({
+                "audit_status": "audited",
+                "llm_score": total,
+                "group_scores": groups,
+                "criteria_scores": scores,
+                "flags": flags,
+                "n_not_reported": n_nr,
+            })
 
-    # Compute corpus-level max citations & max cpm for transparent log normalization
+    # Corpus-level log normalization for the citation impact index
     max_cit = max((x["citations"] for x in catalog), default=1)
     max_cpm = max((x["cpm"] for x in catalog), default=1.0)
     log_max_cit = math.log10(1 + max_cit)
@@ -378,41 +245,37 @@ def main():
         v_norm = 100.0 * math.log10(1 + x["cpm"]) / log_max_cpm if log_max_cpm > 0 else 0.0
         x["citation_score"] = round(0.65 * c_norm + 0.35 * v_norm, 1)
 
-    # Corpus summary stats for fast rendering & analytics tab
-    dim_dist = {}
-    for d in ALL_DIMS:
-        cnt = Counter()
-        for bib, a in audits.items():
-            if not a["schema"].startswith("v1."):
-                continue
-            v = a["dimensions"].get(d, NA)
-            cnt[str(v)] += 1
-        dim_dist[d] = dict(cnt)
-
     summary = {
         "generated_at": dt.datetime.now().isoformat(timespec="seconds"),
-        "snapshot_date": SNAPSHOT_DATE.isoformat(),
+        "source_list": "search_filter/final_list/audit_master.csv",
+        "window_end": WINDOW_END,
         "total_papers": len(catalog),
         "distinct_benchmarks": len({x["id"] for x in catalog}),
-        "audited_v15_count": sum(1 for x in catalog if x["audit_status"].startswith("v1.")),
-        "audited_pilot_count": sum(1 for x in catalog if x["audit_status"] == "pilot_v0.8"),
+        "audit_schema": SCHEMA,
+        "audited_count": sum(1 for x in catalog if x["audit_status"] == "audited"),
         "citations_matched": sum(1 for x in catalog if x["cit_known"]),
+        "citations_manual": sum(1 for x in catalog if x["cit_source"] == "manual"),
         "max_citations": max_cit,
         "max_cpm": max_cpm,
         "by_category": dict(Counter(x["category"] for x in catalog)),
+        "by_imaging_domain": dict(Counter(x["imaging_domain"] for x in catalog if x["imaging_domain"] != "none")),
         "by_year": dict(sorted(Counter(str(x["year"]) for x in catalog if x["year"]).items())),
         "by_tier": dict(Counter(x["tier"] for x in catalog)),
-        "by_role": dict(Counter(x["role"] for x in catalog)),
-        "dim_distribution": dim_dist,
+        # Per criterion: how many audited papers scored 2 / 1 / 0, and how many lost points as "not reported"
+        "dim_distribution": {
+            c: {
+                **{str(k): sum(1 for x in catalog if x["criteria_scores"] and x["criteria_scores"][c] == k) for k in (2, 1, 0)},
+                "not_reported": sum(1 for r in audits.values() if lost_unreported(r, c)),
+            }
+            for c in CRITERIA
+        } if audits else {},
     }
 
     with open(os.path.join(OUT_DIR, "catalog.json"), "w", encoding="utf-8") as fp:
         json.dump({"meta": summary, "items": catalog}, fp, ensure_ascii=False, separators=(",", ":"))
-    with open(os.path.join(OUT_DIR, "audits.json"), "w", encoding="utf-8") as fp:
-        json.dump(audits, fp, ensure_ascii=False, separators=(",", ":"))
 
-    print(f"Built web/data/catalog.json ({len(catalog)} benchmarks, {summary['audited_v15_count']} v1.4/1.5 audited, {summary['audited_pilot_count']} pilot v0.8)")
-    print(f"Built web/data/audits.json ({len(audits)} detailed audit records)")
+    print(f"Built web/data/catalog.json ({len(catalog)} papers, {summary['citations_matched']} with citations)")
+    print(f"Read web/data/audits.json ({len(audits)} audit records; the file is not modified)")
 
 
 if __name__ == "__main__":

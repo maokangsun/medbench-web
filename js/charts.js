@@ -1,6 +1,12 @@
 // Zero-dependency crisp SVG visualizations for MedBench Atlas
 
-import { DOMAIN_META, DIM_RUBRIC, DIRECTIONS } from "./i18n.js";
+import { DIRECTIONS } from "./i18n.js";
+import { RUBRIC_GROUPS, RUBRIC_CRITERIA, NO_STATUS_CRITERIA } from "./rubric.js";
+
+function dirLabel(key, lang) {
+  const d = DIRECTIONS.find(x => x.key === key);
+  return d ? (lang === "zh" ? d.zh : d.en) : key;
+}
 
 function esc(s) {
   return String(s ?? "")
@@ -8,67 +14,6 @@ function esc(s) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-const COMPARE_COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-3)"];
-
-/**
- * 5-Axis Pentagon Radar Chart (CV, DP, RS, EV, TR)
- * seriesList: [{ label, scores: {CV, DP, RS, EV, TR}, color? }]
- */
-export function renderRadarSVG(seriesList, size = 220, lang = "zh") {
-  const cx = size / 2;
-  const cy = size / 2 + 4;
-  const r = size * 0.34;
-  const axes = DOMAIN_META.map((d, i) => {
-    const angle = (-Math.PI / 2) + (i * 2 * Math.PI) / DOMAIN_META.length;
-    return {
-      ...d,
-      angle,
-      cos: Math.cos(angle),
-      sin: Math.sin(angle),
-    };
-  });
-
-  const rings = [0.25, 0.5, 0.75, 1.0].map(frac => {
-    const pts = axes.map(a => `${(cx + r * frac * a.cos).toFixed(1)},${(cy + r * frac * a.sin).toFixed(1)}`).join(" ");
-    return `<polygon points="${pts}" fill="none" stroke="var(--border-strong)" stroke-width="0.9" stroke-dasharray="${frac === 1 ? "" : "2 2"}" opacity="${frac === 1 ? 0.9 : 0.65}" />`;
-  }).join("");
-
-  const spokes = axes.map(a => {
-    const x2 = (cx + r * a.cos).toFixed(1);
-    const y2 = (cy + r * a.sin).toFixed(1);
-    const lx = (cx + (r + 22) * a.cos).toFixed(1);
-    const ly = (cy + (r + 17) * a.sin).toFixed(1);
-    const anchor = Math.abs(a.cos) < 0.2 ? "middle" : (a.cos > 0 ? "start" : "end");
-    return `
-      <line x1="${cx}" y1="${cy}" x2="${x2}" y2="${y2}" stroke="var(--border)" stroke-width="1" />
-      <text x="${lx}" y="${ly}" text-anchor="${anchor}" dominant-baseline="middle" fill="var(--ink-secondary)" font-size="10.5" font-weight="700" font-family="var(--font-num)">${a.code}</text>
-    `;
-  }).join("");
-
-  const polygons = seriesList.map((s, idx) => {
-    const color = s.color || COMPARE_COLORS[idx % COMPARE_COLORS.length];
-    const pts = axes.map(a => {
-      const val = s.scores && typeof s.scores[a.code] === "number" ? s.scores[a.code] : 0;
-      const frac = Math.max(0.04, Math.min(1, val / 100));
-      return `${(cx + r * frac * a.cos).toFixed(1)},${(cy + r * frac * a.sin).toFixed(1)}`;
-    });
-    const dots = axes.map(a => {
-      const raw = s.scores ? s.scores[a.code] : null;
-      const val = typeof raw === "number" ? raw : 0;
-      const frac = Math.max(0.04, Math.min(1, val / 100));
-      const x = (cx + r * frac * a.cos).toFixed(1);
-      const y = (cy + r * frac * a.sin).toFixed(1);
-      return `<circle cx="${x}" cy="${y}" r="3.2" fill="${color}" stroke="var(--bg-surface)" stroke-width="1.4"><title>${a.code} (${lang === "zh" ? a.zh : a.en}): ${raw ?? "NA"}</title></circle>`;
-    }).join("");
-    return `
-      <polygon points="${pts.join(" ")}" fill="${color}" fill-opacity="${seriesList.length > 1 ? 0.14 : 0.22}" stroke="${color}" stroke-width="2" stroke-linejoin="round" />
-      ${dots}
-    `;
-  }).join("");
-
-  return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" style="display:block;margin:0 auto;overflow:visible;">${rings}${spokes}${polygons}</svg>`;
 }
 
 /**
@@ -129,7 +74,7 @@ export function renderCategoryBarsHTML(byCategory, lang = "zh") {
         const label = lang === "zh" ? `${d.zh}` : d.en;
         return `
           <button type="button" class="cat-bar-btn" data-jump-cat="${esc(d.key)}"
-                  style="display:grid;grid-template-columns:126px 1fr 48px;gap:10px;align-items:center;border:none;background:none;padding:3px 4px;border-radius:6px;cursor:pointer;text-align:left;color:var(--ink-primary);">
+                  style="display:grid;grid-template-columns:minmax(120px,170px) 1fr 48px;gap:10px;align-items:center;border:none;background:none;padding:3px 4px;border-radius:6px;cursor:pointer;text-align:left;color:var(--ink-primary);">
             <span style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(label)}</span>
             <span style="height:10px;background:var(--bg-subtle);overflow:hidden;display:block;">
               <span style="display:block;height:100%;width:${pct.toFixed(1)}%;background:var(--accent);"></span>
@@ -181,80 +126,92 @@ export function renderQuadrantScatterSVG(items, lang = "zh") {
 
   // Sort label priority: high-citation landmarks first, then top LLM scores, with collision avoidance
   const placedBoxes = [];
-  const labelEligible = new Set();
   const prioritized = [...audited].sort((a, b) => ((b.citations >= 100 ? 1000 : 0) + b.llm_score + b.citation_score) - ((a.citations >= 100 ? 1000 : 0) + a.llm_score + a.citation_score));
-  const labelTextMap = new Map();
+  const labels = [];
+  const dotPos = audited.map(item => ({
+    bib: item.bibkey,
+    x: padL + (Math.max(0, Math.min(100, item.citation_score || 0)) / 100) * plotW,
+    y: padT + (1 - Math.max(0, Math.min(100, item.llm_score)) / 100) * plotH,
+  }));
   for (const item of prioritized) {
+    if (labels.length >= 10) break;
     if (!(item.citations >= 60 || item.llm_score >= 68)) continue;
     const rawName = (item.resource_name || item.name || item.bibkey).trim();
     const shortName = rawName.length > 16 ? rawName.slice(0, 15).trimEnd() + "…" : rawName;
     const cx = padL + (Math.max(0, Math.min(100, item.citation_score || 0)) / 100) * plotW;
     const cy = padT + (1 - Math.max(0, Math.min(100, item.llm_score)) / 100) * plotH;
-    const alignRight = cx > W - 155;
-    const estW = shortName.length * 6.2 + 8;
-    const bx1 = alignRight ? cx - 8 - estW : cx + 8;
-    const bx2 = bx1 + estW;
-    const by1 = cy - 7;
-    const by2 = cy + 7;
-    const overlaps = placedBoxes.some(b => !(bx2 + 4 < b.x1 || bx1 - 4 > b.x2 || by2 + 3 < b.y1 || by1 - 3 > b.y2));
-    if (!overlaps && placedBoxes.length < 10) {
-      placedBoxes.push({ x1: bx1, x2: bx2, y1: by1, y2: by2 });
-      labelEligible.add(item.bibkey);
-      labelTextMap.set(item.bibkey, shortName);
+    // CJK glyphs are about twice as wide as Latin ones
+    const estW = [...shortName].reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e80 ? 10.5 : 6.2), 8);
+    // Try the right side of the dot, then the left; skip the label if both hit another label or dot
+    for (const toLeft of [false, true]) {
+      const x1 = toLeft ? cx - 8 - estW : cx + 8;
+      const x2 = x1 + estW;
+      const y1 = cy - 7;
+      const y2 = cy + 7;
+      if (x1 < padL || x2 > W) continue;
+      if (placedBoxes.some(b => !(x2 + 4 < b.x1 || x1 - 4 > b.x2 || y2 + 3 < b.y1 || y1 - 3 > b.y2))) continue;
+      if (dotPos.some(d => d.bib !== item.bibkey && d.x > x1 - 6 && d.x < x2 + 6 && d.y > y1 - 5 && d.y < y2 + 5)) continue;
+      placedBoxes.push({ x1, x2, y1, y2 });
+      labels.push(`<text x="${(cx + (toLeft ? -9 : 9)).toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="${toLeft ? "end" : "start"}" font-size="10" font-weight="600" fill="var(--ink-primary)" data-open-bib="${esc(item.bibkey)}" style="cursor:pointer;">${esc(shortName)}</text>`);
+      break;
     }
   }
 
   const dots = audited.map(item => {
     const cx = padL + (Math.max(0, Math.min(100, item.citation_score || 0)) / 100) * plotW;
     const cy = padT + (1 - Math.max(0, Math.min(100, item.llm_score)) / 100) * plotH;
-    const color = item.audit_status === "pilot_v0.8" ? "var(--series-2)" : "var(--series-1)";
+    const color = (item.flags || []).length ? "var(--series-3)" : "var(--series-1)";
     const r = item.citations >= 100 ? 6.5 : 5;
-    const showLabel = labelEligible.has(item.bibkey);
-    const alignRight = cx > W - 155;
     return `
       <g class="scatter-pt" data-open-bib="${esc(item.bibkey)}" style="cursor:pointer;">
         <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${color}" fill-opacity="0.82" stroke="var(--bg-surface)" stroke-width="1.5">
-          <title>${esc(item.name)} | LLM: ${item.llm_score} | Citations: ${item.citations} (${item.category})</title>
+          <title>${esc(item.name)} | ${lang === "zh" ? "LLM 审计" : "LLM"}: ${item.llm_score} | ${lang === "zh" ? "引用" : "Citations"}: ${item.citations}${item.category ? ` (${esc(dirLabel(item.category, lang))})` : ""}</title>
         </circle>
-        ${showLabel ? `<text x="${(cx + (alignRight ? -8 : 8)).toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="${alignRight ? "end" : "start"}" font-size="10" font-weight="600" fill="var(--ink-primary)">${esc(labelTextMap.get(item.bibkey))}</text>` : ""}
       </g>
     `;
   }).join("");
 
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:440px;display:block;">${grid}${dots}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:440px;display:block;">${grid}${dots}${labels.join("")}</svg>`;
 }
 
 /**
- * 21-Dimension Stacked Health Bar Chart (v1.5 n=70)
+ * Per-criterion score distribution (C1–C16), grouped.
+ * dimDist: { C1: { "2": n, "1": n, "0": n, not_reported: n }, ... }
  */
 export function renderDimensionHealthHTML(dimDist, lang = "zh") {
-  return `
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:8px 18px;">
-      ${DIM_RUBRIC.map(d => {
-        const counts = dimDist[d.id] || {};
-        const c2 = counts["2"] || 0;
-        const c1 = counts["1"] || 0;
-        const c0 = counts["0"] || 0;
-        const cna = counts["NA"] || 0;
-        const total = Math.max(1, c2 + c1 + c0 + cna);
-        const appTotal = c2 + c1 + c0;
-        const passRate = appTotal > 0 ? Math.round((100 * c2) / appTotal) : 0;
-        return `
-          <div style="display:grid;grid-template-columns:152px 1fr 44px;gap:8px;align-items:center;">
-            <div style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(d.id + " · " + d.zh + " / " + d.en)}">
-              <strong class="mono" style="color:var(--accent);font-size:11px;">${d.id}</strong>
-              <span style="color:var(--ink-secondary);margin-left:4px;">${esc(lang === "zh" ? d.zh : d.en)}</span>
+  const zh = lang === "zh";
+  return RUBRIC_GROUPS.map(g => `
+    <div style="margin-bottom:12px;">
+      <div style="font-size:12px;font-weight:600;color:var(--ink-secondary);margin:0 0 6px;">${esc(zh ? g.zh : g.en)}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:8px 18px;">
+        ${g.ids.map(id => {
+          const d = RUBRIC_CRITERIA.find(x => x.id === id);
+          const counts = dimDist[id] || {};
+          const c2 = counts["2"] || 0;
+          const c1 = counts["1"] || 0;
+          const c0 = counts["0"] || 0;
+          const nr = counts.not_reported || 0;
+          const total = Math.max(1, c2 + c1 + c0);
+          const rate2 = Math.round((100 * c2) / total);
+          const name = zh ? d.zh : d.en;
+          const tip = (zh ? `2 分 ${c2} · 1 分 ${c1} · 0 分 ${c0}` : `2: ${c2} · 1: ${c1} · 0: ${c0}`)
+            + (NO_STATUS_CRITERIA.includes(id) ? "" : zh ? `（因没写而丢分 ${nr}）` : ` (points lost as not reported: ${nr})`);
+          return `
+            <div style="display:grid;grid-template-columns:170px 1fr 44px;gap:8px;align-items:center;">
+              <div style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(id + " · " + name)}">
+                <strong class="mono" style="color:var(--accent);font-size:11px;">${id}</strong>
+                <span style="color:var(--ink-secondary);margin-left:4px;">${esc(name)}</span>
+              </div>
+              <div style="display:flex;height:12px;border-radius:4px;overflow:hidden;background:var(--bg-subtle);" title="${esc(tip)}">
+                <span style="width:${(100 * c2 / total).toFixed(1)}%;background:var(--level-2);"></span>
+                <span style="width:${(100 * c1 / total).toFixed(1)}%;background:var(--level-1);"></span>
+                <span style="width:${(100 * c0 / total).toFixed(1)}%;background:var(--level-0);"></span>
+              </div>
+              <span class="mono" style="font-size:11px;color:var(--ink-muted);text-align:right;" title="${zh ? "得 2 分的比例" : "Share scoring 2"}">${rate2}%</span>
             </div>
-            <div style="display:flex;height:12px;border-radius:4px;overflow:hidden;background:var(--bg-subtle);" title="2: ${c2} | 1: ${c1} | 0: ${c0} | NA: ${cna}">
-              <span style="width:${(100 * c2 / total).toFixed(1)}%;background:var(--level-2);"></span>
-              <span style="width:${(100 * c1 / total).toFixed(1)}%;background:var(--level-1);"></span>
-              <span style="width:${(100 * c0 / total).toFixed(1)}%;background:var(--level-0);"></span>
-              <span style="width:${(100 * cna / total).toFixed(1)}%;background:var(--slate-na);"></span>
-            </div>
-            <span class="mono" style="font-size:11px;color:var(--ink-muted);text-align:right;" title="Score=2 rate among applicable papers">${passRate}%</span>
-          </div>
-        `;
-      }).join("")}
+          `;
+        }).join("")}
+      </div>
     </div>
-  `;
+  `).join("");
 }

@@ -1342,13 +1342,6 @@ input[type="range"] {
   gap: 8px;
 }
 
-.radar-layout {
-  display: grid;
-  grid-template-columns: 230px 1fr;
-  gap: 16px;
-  align-items: center;
-}
-
 .domain-bars {
   display: flex;
   flex-direction: column;
@@ -1367,24 +1360,63 @@ input[type="range"] {
   font-size: 12px;
 }
 
-.facts-grid {
+/* Audit summary in the drawer */
+.audit-summary {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
-  margin-top: 12px;
+  grid-template-columns: 150px 1fr;
+  gap: 18px;
+  align-items: center;
 }
 
-.fact-box {
-  background: var(--bg-subtle);
-  border-radius: var(--radius-sm);
-  padding: 9px 11px;
-  font-size: 12px;
+.audit-total-val {
+  font-size: 30px;
+  font-weight: 600;
+  color: var(--accent);
+  line-height: 1.1;
 }
 
-.fact-box-label {
-  font-size: 12px;
+.flag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.flag-pill {
+  font-size: 11px;
+}
+
+.evidence-group-title {
+  margin: 14px 0 2px;
+  font-size: 13px;
+}
+
+.evidence-status {
+  font-size: 11px;
   color: var(--ink-muted);
-  margin-bottom: 3px;
+}
+
+.evidence-status.st-not_reported {
+  color: var(--rose);
+}
+
+.evidence-loc {
+  display: block;
+  margin-top: 3px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.resource-note {
+  margin-top: 10px;
+  padding: 9px 12px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-lg);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
 }
 
 .evidence-list {
@@ -1395,7 +1427,7 @@ input[type="range"] {
 
 .evidence-row {
   display: grid;
-  grid-template-columns: 76px 140px 1fr;
+  grid-template-columns: 36px 150px 1fr;
   gap: 12px;
   padding: 10px 0;
   border-top: 1px solid var(--border);
@@ -1706,6 +1738,14 @@ input[type="range"] {
   gap: 8px;
 }
 
+.self-audit-group {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
 .audit-check-item {
   display: flex;
   align-items: flex-start;
@@ -1746,10 +1786,44 @@ input[type="range"] {
 /* Compare Matrix */
 .compare-top-grid {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 320px 1fr;
   gap: 20px;
   align-items: center;
   margin-bottom: 18px;
+}
+
+.compare-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.compare-group-name {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.compare-bar-row {
+  display: grid;
+  grid-template-columns: 1fr 30px;
+  gap: 8px;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-top: 3px;
+}
+
+.compare-bar {
+  height: 9px;
+  background: var(--bg-subtle);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.compare-bar span {
+  display: block;
+  height: 100%;
 }
 
 .compare-table {
@@ -1908,6 +1982,109 @@ input[type="range"] {
 }
 
 .rubric-table th {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+/* Scored criteria */
+.rubric-question {
+  color: var(--ink-muted);
+  margin-left: 10px;
+  font-size: 12.5px;
+}
+
+.rubric-table td {
+  vertical-align: top;
+  line-height: 1.5;
+}
+
+.rubric-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.rubric-col-id { width: 52px; }
+.rubric-col-name { width: 30%; }
+.rubric-col-score { width: 22%; }
+
+.rubric-id {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.rubric-desc {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.55;
+}
+
+.rubric-list {
+  margin: 0;
+  padding-left: 14px;
+}
+
+.rubric-list li + li {
+  margin-top: 4px;
+}
+
+.rubric-list.single {
+  padding-left: 0;
+  list-style: none;
+}
+
+.rubric-table tr.has-notes > td {
+  border-bottom: none;
+  padding-bottom: 6px;
+}
+
+.rubric-notes-row > td {
+  padding-top: 0;
+}
+
+.rubric-notes {
+  padding: 8px 12px 8px 26px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.rubric-s2 {
+  color: var(--emerald);
+}
+
+.rubric-type {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  letter-spacing: 0.02em;
+}
+
+.rubric-scoring-body {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px 28px;
+  padding: 14px 18px 16px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.55;
+}
+
+.rubric-scoring-body h5 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--ink-primary);
+}
+
+.rubric-scoring-body code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--accent);
+}
+
+.rubric-source {
+  margin: 4px 0 0;
   font-size: 12px;
   color: var(--ink-muted);
 }
@@ -2197,6 +2374,7 @@ input[type="range"] {
   .analytics-grid { grid-template-columns: 1fr; }
   .chart-card.span-2 { grid-column: auto; }
   .method-principles { grid-template-columns: 1fr; }
+  .rubric-scoring-body { grid-template-columns: 1fr; }
   .compare-top-grid { grid-template-columns: 1fr; }
 }
 
@@ -2226,6 +2404,8 @@ input[type="range"] {
   .btn-open-label { display: none; }
   #btn-open-submit { width: 40px; height: 40px; padding: 0; }
   .btn-github { padding: 7px 8px; }
+  #btn-github-login { width: 40px; height: 40px; padding: 0; }
+  #btn-github-login span { display: none; }
   .icon-btn { width: 40px; height: 44px; }
   .container { padding: 20px 14px 56px; }
   .hero-title { font-size: 22px; }
@@ -2239,7 +2419,11 @@ input[type="range"] {
   }
   .dir-pill { flex-shrink: 0; min-height: 44px; align-items: center; }
   .preset-btn, .sort-pill, .filter-chip-check { min-height: 44px; }
-  .filter-select { flex: 1 1 140px; min-width: 0; height: 44px; }
+  .filter-select { flex: 1 1 calc(50% - 8px); min-width: 0; height: 44px; padding: 0 4px; }
+  .flag-pill { white-space: normal; }
+  .page-size-wrap .filter-select { flex: none; }
+  .domain-dots { flex-wrap: wrap; }
+  .domain-dot { white-space: nowrap; }
   .search-box { flex-basis: 100%; height: 44px; }
   .search-box input { font-size: 16px; }
   .page-btn { min-width: 40px; height: 44px; }
@@ -2289,8 +2473,9 @@ input[type="range"] {
   .drawer-body { padding: 16px 14px 40px; }
   .drawer-score-summary { grid-template-columns: repeat(2, 1fr); }
   .summary-tile:nth-child(odd) { padding-left: 0; border-left: none; }
-  .radar-layout { grid-template-columns: 1fr; }
-  .evidence-row { grid-template-columns: 1fr; }
+  .audit-summary { grid-template-columns: 1fr; }
+  .evidence-row { grid-template-columns: 36px 1fr; }
+  .evidence-row .evidence-quote { grid-column: 1 / -1; }
   .form-grid, .self-audit-grid, .rate-sliders-grid, .rate-identity-row { grid-template-columns: 1fr; }
   .form-field.span-2 { grid-column: auto; }
   .form-inline-toggles { flex-wrap: wrap; padding-top: 0; }
@@ -2305,3 +2490,190 @@ input[type="range"] {
   .compare-dock-inner { flex-wrap: wrap; }
 }
 
+/* ==================== Export, Cite Block & Table Typesetting ==================== */
+/* Batch export (.bib / .csv) of the filtered list */
+.export-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+.export-label {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  margin-right: 2px;
+}
+
+.export-group .btn-xs {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.cite-block {
+  margin-top: 28px;
+  padding: 16px 18px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.cite-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.cite-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.cite-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.cite-code {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.cite-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+/* Leaderboard typesetting: grouped header, bold = best / underline = second best
+   in the current filter, shaded top-three rows, caption under the table */
+
+/* Grouped header: group label with a short rule under it (like \cmidrule) */
+.leaderboard-table .th-group-row th {
+  border-bottom: none;
+  vertical-align: bottom;
+}
+
+.leaderboard-table .th-group-row th[rowspan] {
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.leaderboard-table th.th-group {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  padding: 9px 10px 0;
+}
+
+.leaderboard-table th.th-group > span {
+  display: block;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border-strong);
+  margin: 0 4px;
+}
+
+.leaderboard-table .th-metric-row th {
+  padding-top: 7px;
+  vertical-align: bottom;
+}
+
+.leaderboard-table .th-sub {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink-muted);
+  margin-top: 1px;
+  letter-spacing: 0.01em;
+}
+
+/* Numbers: regular weight by default, so the marked ones stand out */
+.leaderboard-table .cit-main,
+.leaderboard-table .score-val,
+.leaderboard-table .total-badge {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard-table .score-val.muted {
+  font-weight: 400;
+}
+
+.leaderboard-table th.num,
+.leaderboard-table td.col-cit {
+  text-align: right;
+}
+
+.leaderboard-table td.col-cit .cit-sub {
+  color: var(--ink-faint);
+}
+
+.leaderboard-table .is-best {
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.leaderboard-table .is-second {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+/* Top three rows of the current sort */
+.leaderboard-table tbody tr.is-top3 {
+  background: color-mix(in srgb, var(--bg-accent-soft) 60%, transparent);
+}
+
+.leaderboard-table tbody tr.is-top3:hover {
+  background: var(--bg-accent-soft);
+}
+
+.leaderboard-table tbody tr.is-top3 .rank-num {
+  font-weight: 700;
+}
+
+/* Closing rule + caption, as under a paper table */
+.leaderboard-table tbody tr:last-child td {
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.table-note {
+  margin: 0;
+  padding: 8px 14px 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+
+.table-note:empty {
+  display: none;
+}
+
+.table-footer {
+  border-top: none;
+}
+
+/* Small screens: the table turns into cards and its header is hidden */
+@media (max-width: 720px) {
+  .export-group {
+    border-left: none;
+    padding-left: 0;
+  }
+  .leaderboard-table td.col-cit {
+    text-align: left;
+  }
+}

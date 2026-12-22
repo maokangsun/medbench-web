@@ -1,6 +1,6 @@
-import { DIRECTIONS, DOMAIN_META, DIM_RUBRIC, HIGHLIGHT_LABELS, UI_TEXT } from "./i18n.js";
+import { DIRECTIONS, IMAGING_DOMAINS, UI_TEXT } from "./i18n.js";
 import { computeHumanStats, normalizeWeights, computeTotalScore, buildRecommendationReasons, pickTopRecommendations } from "./scoring.js";
-import { renderRadarSVG, renderYearlyTrendSVG, renderCategoryBarsHTML, renderQuadrantScatterSVG, renderDimensionHealthHTML } from "./charts.js";
+import { renderYearlyTrendSVG, renderCategoryBarsHTML, renderQuadrantScatterSVG, renderDimensionHealthHTML } from "./charts.js";
 import {
   isSupabaseConfigured,
   getSupabase,
@@ -15,6 +15,7 @@ import {
   moderateSubmission,
   deleteSubmissionById,
 } from "./supabase-client.js";
+import { RUBRIC_GROUPS, RUBRIC_CRITERIA, RUBRIC_SCHEMA, RUBRIC_DATE, RUBRIC_BRIEF, AUDIT_FLAGS, EVIDENCE_STATUS, EVIDENCE_STATUS_FULL, SHORTLIST_BLOCKING_FLAGS } from "./rubric.js";
 import { verifyPaperIdentifier, findDuplicateInCatalog, parsePaperIdentifier } from "./verifier.js";
 
 const LOCAL_STORAGE_KEY = "medbench_atlas_community_v1";
@@ -27,7 +28,7 @@ const WEIGHT_PRESETS = {
 };
 
 const state = {
-  lang: "zh",
+  lang: "en",
   theme: "light",
   view: "leaderboard",
   backendMode: "static", // "supabase" | "api" | "static"
@@ -57,10 +58,8 @@ const state = {
     search: "",
     audit: "all",
     tier: "all",
-    role: "all",
-    llmEval: "all",
+    imaging: "all",
     year: "all",
-    openOnly: false,
   },
   sortBy: "total",
   sortDir: "desc",
@@ -87,6 +86,27 @@ function catLabel(catKey) {
   const d = DIRECTIONS.find(x => x.key === catKey);
   if (!d) return catKey;
   return state.lang === "zh" ? d.zh : d.en;
+}
+
+function imagingLabel(key) {
+  const d = IMAGING_DOMAINS.find(x => x.key === key);
+  if (!d) return "";
+  return state.lang === "zh" ? d.zh : d.en;
+}
+
+// Direction label, with the imaging domain when there is one ("Medical Imaging · Radiology").
+function directionLabel(item) {
+  const dom = imagingLabel(item.imaging_domain);
+  return dom ? `${catLabel(item.category)} · ${dom}` : catLabel(item.category);
+}
+
+function shortAuthors(authors, max = 6) {
+  const list = authors.split(/,\s*|\s+and\s+/).filter(Boolean);
+  return list.length > max ? `${list.slice(0, max).join(", ")}, et al.` : list.join(", ");
+}
+
+function paperUrl(item) {
+  return doiToUrl(item.doi) || (item.arxiv ? `https://arxiv.org/abs/${item.arxiv}` : "") || safeHttpUrl(item.url) || "";
 }
 
 function showToast(msg) {
@@ -127,9 +147,9 @@ function tierBadgeHTML(tier) {
 
 function tierLabel(tier) {
   const labels = {
-    peer_reviewed: ["同行评审", "Peer-reviewed"],
-    high_cited_preprint: ["高引预印本", "High-cited preprint"],
-    published_other_high_cited: ["其他高引发表", "Other high-cited"],
+    in_frame: ["顶会/期刊", "Top venue / journal"],
+    preprint_only: ["高引预印本", "High-cited preprint"],
+    out_of_frame_published: ["其他场所（高引）", "Other venue (high-cited)"],
     community_submitted: ["社区投稿", "Community submission"],
   }[tier];
   return labels ? labels[state.lang === "zh" ? 0 : 1] : tier;
@@ -145,9 +165,7 @@ function venueYear(item, maxLen = 200) {
 
 function auditBadgeHTML(status) {
   const isZh = state.lang === "zh";
-  if (status === "v1.5") return `<span class="pill pill-teal">${isZh ? "v1.5 审计" : "Audit v1.5"}</span>`;
-  if (status === "v1.4") return `<span class="pill pill-teal">${isZh ? "v1.4 审计" : "Audit v1.4"}</span>`;
-  if (status === "pilot_v0.8") return `<span class="pill pill-indigo">${isZh ? "v0.8 试点" : "Pilot v0.8"}</span>`;
+  if (status === "audited") return `<span class="pill pill-teal">${isZh ? "已审计" : "Audited"}</span>`;
   if (status === "self_audited") return `<span class="pill">${isZh ? "投稿者自评" : "Self-reported"}</span>`;
   if (status === "community_pending") return `<span class="pill">${isZh ? "未审计" : "Not audited"}</span>`;
   return `<span class="pill">${isZh ? "仅筛选" : "Screened"}</span>`;
@@ -165,6 +183,30 @@ function scorePillClass(val) {
   if (val === 1) return "sp-1";
   if (val === 0) return "sp-0";
   return "sp-na";
+}
+
+function groupLabel(code) {
+  const g = RUBRIC_GROUPS.find(x => x.code === code);
+  return g ? (state.lang === "zh" ? g.zh : g.en) : code;
+}
+
+function criterionLabel(id) {
+  const c = RUBRIC_CRITERIA.find(x => x.id === id);
+  return c ? (state.lang === "zh" ? c.zh : c.en) : id;
+}
+
+function flagTagsHTML(item) {
+  const isZh = state.lang === "zh";
+  return (item.flags || []).filter(f => AUDIT_FLAGS[f])
+    .map(f => `<span class="pill ${SHORTLIST_BLOCKING_FLAGS.includes(f) ? "pill-rose" : "pill-amber"} flag-pill" title="${esc(SHORTLIST_BLOCKING_FLAGS.includes(f) ? (isZh ? "不进入推荐" : "Excluded from recommendations") : (isZh ? "仅作提示，不影响推荐" : "Notice only; does not affect recommendations"))}">${esc(isZh ? AUDIT_FLAGS[f][0] : AUDIT_FLAGS[f][1])}</span>`).join("");
+}
+
+// The three group scores as small labelled chips, e.g. "Usable 70"
+function groupChipsHTML(groupScores) {
+  return `<div class="domain-dots">${RUBRIC_GROUPS.map(g => {
+    const v = groupScores[g.code];
+    return `<span class="domain-dot ${domainClass(v)}" title="${esc(groupLabel(g.code))}: ${typeof v === "number" ? v.toFixed(0) + "%" : "—"}">${esc(groupLabel(g.code))} ${typeof v === "number" ? v.toFixed(0) : "—"}</span>`;
+  }).join("")}</div>`;
 }
 
 // ==================== Data Loading & Persistence ====================
@@ -209,7 +251,9 @@ async function initData() {
     const urlParams = new URLSearchParams(window.location.search);
     const oauthErr = urlParams.get("error_description") || urlParams.get("error");
     if (oauthErr) {
-      setTimeout(() => showToast(`GitHub 登录未完成：${oauthErr}（请重新点右上角 GitHub 登录）`), 300);
+      setTimeout(() => showToast(state.lang === "zh"
+        ? `GitHub 登录未完成：${oauthErr}（请重新点右上角 GitHub 登录）`
+        : `GitHub sign-in did not complete: ${oauthErr} (please click Sign in with GitHub again)`), 300);
       window.history.replaceState({}, "", window.location.pathname);
     }
 
@@ -255,9 +299,9 @@ function withoutSelfReportedScores(item) {
     ...item,
     audit_status: hasSelf ? "self_audited" : "community_pending",
     llm_score: null,
-    domain_scores: null,
-    n_scored_dims: 0,
-    highlights: [],
+    group_scores: null,
+    criteria_scores: null,
+    flags: [],
   };
 }
 
@@ -286,7 +330,7 @@ function renderFooterStats() {
   host.innerHTML = [
     [m.total_papers, isZh ? "论文" : "papers"],
     [m.distinct_benchmarks, isZh ? "基准" : "benchmarks"],
-    [(m.audited_v15_count || 0) + (m.audited_pilot_count || 0), isZh ? "已审计" : "audited"],
+    [m.audited_count || 0, isZh ? "已审计" : "audited"],
   ].map(([n, label]) => `<div><dt>${label}</dt><dd>${formatInt(n)}</dd></div>`).join("");
 }
 
@@ -324,17 +368,14 @@ function filterItems(enriched) {
   return enriched.filter(item => {
     if (f.category !== "ALL" && item.category !== f.category) return false;
     if (f.audit === "audited_any" && item.llm_score === null) return false;
-    if (f.audit === "v15" && !(item.audit_status === "v1.5" || item.audit_status === "v1.4")) return false;
+    if (f.audit === "eligible" && (item.llm_score === null || (item.flags || []).some(x => SHORTLIST_BLOCKING_FLAGS.includes(x)))) return false;
     if (f.audit === "rated" && item._human.count === 0) return false;
     if (f.audit === "community" && item.tier !== "community_submitted") return false;
     if (f.tier !== "all" && item.tier !== f.tier) return false;
-    if (f.role !== "all" && item.role !== f.role) return false;
-    if (f.llmEval === "yes" && !item.llm_evaluated) return false;
-    if (f.llmEval === "no" && item.llm_evaluated) return false;
+    if (f.imaging !== "all" && item.imaging_domain !== f.imaging) return false;
     if (f.year !== "all" && String(item.year) !== f.year) return false;
-    if (f.openOnly && !(item.items_released || item.data_access === "public" || item.data_access === "registered")) return false;
     if (q) {
-      const hay = `${item.name} ${item.title} ${item.venue} ${item.bibkey} ${item.task} ${item.category} ${(item.modalities || []).join(" ")}`.toLowerCase();
+      const hay = `${item.name} ${item.title} ${item.venue} ${item.venue_full || ""} ${item.authors || ""} ${item.bibkey} ${item.task} ${item.resource_desc || ""} ${directionLabel(item)} ${(item.modalities || []).join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -364,10 +405,24 @@ function sortItems(items) {
 // ==================== Rendering ====================
 function applyI18n() {
   document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
+  document.title = state.lang === "zh"
+    ? "MedBench Atlas · 医学 AI 基准全景审计与推荐平台 (Beta)"
+    : "MedBench Atlas · Medical AI Benchmark Audit & Recommendation (Beta)";
   document.querySelectorAll("[data-i18n]").forEach(el => {
     const k = el.getAttribute("data-i18n");
     if (UI_TEXT[state.lang][k]) el.textContent = UI_TEXT[state.lang][k];
   });
+  // Static markup is English; elements carrying data-zh* hold the Chinese text.
+  const isZh = state.lang === "zh";
+  const swap = (attr, apply) => document.querySelectorAll(`[${attr}]`).forEach(el => {
+    const enKey = `${attr}-en-cache`;
+    if (!el.hasAttribute(enKey)) el.setAttribute(enKey, apply(el));
+    apply(el, isZh ? el.getAttribute(attr) : el.getAttribute(enKey));
+  });
+  swap("data-zh", (el, v) => v === undefined ? el.textContent : (el.textContent = v));
+  swap("data-zh-placeholder", (el, v) => v === undefined ? el.placeholder : (el.placeholder = v));
+  swap("data-zh-title", (el, v) => v === undefined ? el.title : (el.title = v));
+  swap("data-zh-aria", (el, v) => v === undefined ? el.getAttribute("aria-label") : el.setAttribute("aria-label", v));
   const sInput = document.getElementById("search-input");
   if (sInput) {
     sInput.placeholder = state.lang === "zh"
@@ -381,27 +436,38 @@ function applyI18n() {
 function renderKPIs(allEnriched) {
   const totalPapers = allEnriched.length;
   const auditedCount = allEnriched.filter(x => x.llm_score !== null).length;
-  const v15Count = allEnriched.filter(x => x.audit_status === "v1.5" || x.audit_status === "v1.4").length;
+  const flaggedCount = allEnriched.filter(x => (x.flags || []).length).length;
   const totalReviews = allEnriched.reduce((acc, x) => acc + x._human.count, 0);
   const ratedBenchmarks = allEnriched.filter(x => x._human.count > 0).length;
-  const peerCount = allEnriched.filter(x => x.tier === "peer_reviewed").length;
+  const peerCount = allEnriched.filter(x => x.tier === "in_frame").length;
+  const nDirections = DIRECTIONS.length - 1;
+
+  // Papers first made public in the last 12 months of the list's window (an interval date counts by its start).
+  const windowEnd = state.meta?.window_end || "2026-10-31";
+  const [ey, em] = windowEnd.split("-").map(Number);
+  const recentFrom = `${ey - 1}-${String(em + 1 > 12 ? 1 : em + 1).padStart(2, "0")}-01`;
+  const recentLabel = `${em + 1 > 12 ? ey : ey - 1}.${String(em + 1 > 12 ? 1 : em + 1).padStart(2, "0")}–${ey}.${String(em).padStart(2, "0")}`;
+  const recentCount = state.baseItems.filter(x => (x.first_posted || "").split("..")[0] >= recentFrom).length;
+  const recentPct = state.baseItems.length ? Math.round((100 * recentCount) / state.baseItems.length) : 0;
 
   const isZh = state.lang === "zh";
   document.getElementById("kpi-grid").innerHTML = `
     <div class="kpi-box">
       <div class="kpi-label">${isZh ? "纳入医学基准论文" : "Cataloged Benchmarks"}</div>
       <div class="kpi-value">${formatInt(totalPapers)}</div>
-      <div class="kpi-meta">${formatInt(peerCount)} ${isZh ? "同行评审 · 9 医学方向" : "peer-reviewed · 9 directions"}</div>
+      <div class="kpi-meta">${formatInt(peerCount)} ${isZh ? `篇顶会/期刊 · ${nDirections} 个主方向` : `top venue / journal · ${nDirections} directions`}</div>
     </div>
     <div class="kpi-box">
-      <div class="kpi-label">${isZh ? "已完成 LLM 证据审计" : "LLM Audited Records"}</div>
+      <div class="kpi-label">${isZh ? "已完成审计" : "Audited Papers"}</div>
       <div class="kpi-value">${formatInt(auditedCount)}</div>
-      <div class="kpi-meta">${v15Count} v1.4/1.5 + ${auditedCount - v15Count} ${isZh ? "试点" : "pilot"}</div>
+      <div class="kpi-meta">${auditedCount
+        ? (isZh ? `16 条标准 · ${flaggedCount} 篇有提示标记` : `16 criteria · ${flaggedCount} flagged`)
+        : (isZh ? "16 条标准 · 审计尚未进行" : "16 criteria · audit not started")}</div>
     </div>
     <div class="kpi-box">
-      <div class="kpi-label">${isZh ? "有引用数据" : "Citation Coverage"}</div>
-      <div class="kpi-value">${formatInt(state.meta?.citations_matched || 0)}</div>
-      <div class="kpi-meta">OpenAlex + Semantic Scholar</div>
+      <div class="kpi-label">${isZh ? "近 12 个月新增" : "Added in the Last 12 Months"}</div>
+      <div class="kpi-value">${formatInt(recentCount)}</div>
+      <div class="kpi-meta">${isZh ? `${recentLabel} 首次公开 · 占 ${recentPct}%` : `First public ${recentLabel} · ${recentPct}% of all`}</div>
     </div>
     <div class="kpi-box">
       <div class="kpi-label">${isZh ? "人工评分" : "Community Ratings"}</div>
@@ -438,9 +504,14 @@ function renderRecommendations(filteredEnriched) {
     : `${dirName} · Top 3 Recommended Benchmarks`;
 
   const w = normalizeWeights(state.weights).pct;
-  document.getElementById("rec-subtitle").textContent = isZh
-    ? `当前权重：${w.llm}% LLM 审计 + ${w.human}% 人工评分 + ${w.cit}% 引用影响，可在下方调整`
-    : `Active weights: ${w.llm}% LLM Audit + ${w.human}% Human + ${w.cit}% Citation (adjust sliders below to re-rank)`;
+  const anyAudited = state.baseItems.some(x => typeof x.llm_score === "number");
+  document.getElementById("rec-subtitle").textContent = !anyAudited
+    ? (isZh
+      ? "LLM 审计尚未进行，目前只按引用影响和人工评分排序，审计完成后计入审计分。"
+      : "The LLM audit has not been run yet; ranking currently uses citation impact and human ratings only.")
+    : isZh
+      ? `当前权重：${w.llm}% LLM 审计 + ${w.human}% 人工评分 + ${w.cit}% 引用影响，可在下方调整`
+      : `Active weights: ${w.llm}% LLM Audit + ${w.human}% Human + ${w.cit}% Citation (adjust sliders below to re-rank)`;
 
   const top3 = pickTopRecommendations(filteredEnriched, state.recAuditedOnly);
   const grid = document.getElementById("rec-grid");
@@ -500,6 +571,121 @@ function renderWeightFormula() {
       : `${norm.pct.llm}% LLM audit + ${norm.pct.human}% human + ${norm.pct.cit}% citations`;
 }
 
+// ==================== Export (.bib / .csv) ====================
+function bibEscape(v) {
+  return String(v ?? "").replace(/\s+/g, " ").trim().replace(/([&%$#_])/g, "\\$1");
+}
+
+function buildBibtex(item) {
+  const fields = [
+    ["title", `{${bibEscape(item.title || item.name).replace(/\.$/, "")}}`],
+    ["author", bibEscape((item.authors || "").split(/,\s*/).filter(Boolean).join(" and "))],
+    [item.venue_type === "conference" ? "booktitle" : "journal", item.venue_type === "preprint" ? "" : bibEscape(item.venue_full || item.venue)],
+    ["year", item.year || ""],
+    ["doi", item.doi],
+    ["eprint", item.arxiv],
+    ["archiveprefix", item.arxiv ? "arXiv" : ""],
+    ["url", !item.doi && !item.arxiv ? item.url : ""],
+  ].filter(([, v]) => v);
+  const entryType = item.venue_type === "conference" ? "inproceedings" : (item.venue_type === "preprint" ? "misc" : "article");
+  return `@${entryType}{${item.bibkey},\n${fields.map(([k, v]) => `  ${k} = {${v}}`).join(",\n")}\n}`;
+}
+
+function csvCell(v) {
+  let s = v === null || v === undefined ? "" : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;  // keep spreadsheet apps from running formulas
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function buildCsv(items) {
+  const cols = [
+    ["rank", (x, i) => i + 1],
+    ["bibkey", x => x.bibkey],
+    ["name", x => (x.name.endsWith("…") ? "" : x.name)],
+    ["title", x => x.title],
+    ["authors", x => x.authors],
+    ["venue", x => x.venue_full || x.venue],
+    ["venue_type", x => x.venue_type],
+    ["year", x => x.year],
+    ["first_public", x => x.first_posted],
+    ["tier", x => x.tier],
+    ["main_direction", x => x.category],
+    ["imaging_domain", x => x.imaging_domain],
+    ["citations", x => x.citations],
+    ["citations_per_month", x => Number(x.cpm || 0).toFixed(2)],
+    ["llm_audit_score", x => x.llm_score === null || x.llm_score === undefined ? "" : x.llm_score.toFixed(1)],
+    ["human_score", x => x._human?.score === null || x._human?.score === undefined ? "" : x._human.score.toFixed(1)],
+    ["human_votes", x => x._human?.count || 0],
+    ["total_score", x => x._total?.toFixed(1)],
+    ["doi", x => x.doi],
+    ["arxiv", x => x.arxiv],
+    ["url", x => paperUrl(x)],
+  ];
+  const lines = [cols.map(c => c[0]).join(",")];
+  items.forEach((x, i) => lines.push(cols.map(([, f]) => csvCell(f(x, i))).join(",")));
+  return "﻿" + lines.join("\r\n") + "\r\n";
+}
+
+function downloadText(filename, text, mime) {
+  const blob = new Blob([text], { type: mime });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function exportFiltered(kind) {
+  const isZh = state.lang === "zh";
+  const items = state.lastSorted || [];
+  if (!items.length) {
+    showToast(isZh ? "当前筛选没有结果，无可导出内容" : "Nothing to export: the current filter is empty");
+    return;
+  }
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const base = `medbench-atlas_${items.length}_${day}`;
+  if (kind === "bib") {
+    const head = `% MedBench Atlas export, ${day}\n% ${items.length} papers, in the order shown on the page\n\n`;
+    downloadText(`${base}.bib`, head + items.map(buildBibtex).join("\n\n") + "\n", "application/x-bibtex;charset=utf-8");
+  } else {
+    downloadText(`${base}.csv`, buildCsv(items), "text/csv;charset=utf-8");
+  }
+  showToast(isZh ? `已导出 ${formatInt(items.length)} 篇` : `Exported ${formatInt(items.length)} papers`);
+}
+
+function siteBibtex() {
+  const meta = state.meta || {};
+  const version = (meta.generated_at || "").slice(0, 10);
+  const total = formatInt(meta.total_papers || state.baseItems.length);
+  return `@misc{medbenchatlas2026,
+  title        = {{MedBench Atlas}: An Audited Catalogue of Medical {AI} Benchmarks},
+  year         = {2026},
+  howpublished = {\\url{${location.origin}/}},
+  note         = {Version ${version || "beta"}, ${total} papers first public 2022.12--2026.10}
+}`;
+}
+
+function renderCiteBlock() {
+  const el = document.getElementById("cite-code");
+  if (el) el.textContent = siteBibtex();
+}
+
+// Highest and second-highest distinct positive values of one column in the current filter
+function topTwo(items, f) {
+  const vals = [...new Set(items.map(f).filter(v => typeof v === "number" && v > 0))].sort((a, b) => b - a);
+  return [vals[0], vals[1]];
+}
+
+function markClass(v, [best, second]) {
+  if (v === null || v === undefined) return "";
+  if (best !== undefined && v === best) return "is-best";
+  if (second !== undefined && v === second) return "is-second";
+  return "";
+}
+
 function renderTable(sortedItems) {
   const isZh = state.lang === "zh";
   const totalCount = sortedItems.length;
@@ -523,21 +709,31 @@ function renderTable(sortedItems) {
 
   const tbody = document.getElementById("leaderboard-tbody");
   if (!slice.length) {
+    const emptyNote = document.getElementById("table-note");
+    if (emptyNote) emptyNote.textContent = "";
     tbody.innerHTML = `<tr class="is-empty"><td colspan="8" style="text-align:center;padding:42px;color:var(--ink-muted);">${isZh ? "没有找到匹配的医学 Benchmark，请调整搜索关键词或筛选器。" : "No matching benchmarks found."}</td></tr>`;
     document.getElementById("pagination").innerHTML = "";
     return;
   }
 
+  const marks = {
+    cit: topTwo(sortedItems, x => x.citations),
+    llm: topTwo(sortedItems, x => x.llm_score),
+    human: topTwo(sortedItems, x => x._human.score),
+    total: topTwo(sortedItems, x => x._total),
+  };
+  const note = document.getElementById("table-note");
+  if (note) {
+    note.textContent = isZh
+      ? `排名按当前排序方式。加粗为当前筛选中的最高值，下划线为第二高值。降序排列时，前三名所在行以浅色底标出。导出按钮会导出当前筛选的全部 ${formatInt(totalCount)} 篇，而非仅本页。`
+      : `Ranked by the current sort. Bold marks the highest value in the current filter and underline the second highest; in a descending sort the top three rows are shaded. Export covers all ${formatInt(totalCount)} papers in the filter, not only this page.`;
+  }
+
   tbody.innerHTML = slice.map((item, idx) => {
     const rank = start + idx + 1;
     const checked = state.compareSet.includes(item.bibkey) ? "checked" : "";
-    const domDots = item.domain_scores
-      ? `<div class="domain-dots">${DOMAIN_META.map(dm => {
-          const v = item.domain_scores[dm.code];
-          const cls = domainClass(v);
-          const title = `${dm.code} (${isZh ? dm.zh : dm.en}): ${v ?? "NA"}`;
-          return `<span class="domain-dot ${cls}" title="${esc(title)}">${dm.code}</span>`;
-        }).join("")}</div>`
+    const domDots = item.group_scores
+      ? groupChipsHTML(item.group_scores) + ((item.flags || []).length ? `<div class="flag-row">${flagTagsHTML(item)}</div>` : "")
       : item.tier === "community_submitted"
       ? `<div class="partial-tag">${isZh ? "社区投稿，尚未筛选" : "Community submission, not screened"}</div>`
       : `<div class="partial-tag">${isZh ? "已通过全文筛选" : "Passed full-text screening"}</div>`;
@@ -546,8 +742,8 @@ function renderTable(sortedItems) {
       ? `
         <div class="score-stack">
           <div class="score-row-top">
-            <span class="score-val teal">${item.llm_score.toFixed(1)}</span>
-            <span class="partial-tag">${esc(item.audit_status.replace("pilot_", ""))}</span>
+            <span class="score-val teal ${markClass(item.llm_score, marks.llm)}">${item.llm_score.toFixed(1)}</span>
+            <span class="partial-tag">/ 100</span>
           </div>
           <div class="micro-bar"><div class="micro-bar-fill fill-teal" style="width:${Math.min(100, item.llm_score)}%"></div></div>
           ${domDots}
@@ -564,7 +760,7 @@ function renderTable(sortedItems) {
       ? `
         <div class="score-stack">
           <div class="score-row-top">
-            <span class="score-val indigo">${item._human.score.toFixed(1)}</span>
+            <span class="score-val indigo ${markClass(item._human.score, marks.human)}">${item._human.score.toFixed(1)}</span>
             <span class="partial-tag">${item._human.count} ${isZh ? "人评" : "votes"}</span>
           </div>
           <div class="micro-bar"><div class="micro-bar-fill fill-indigo" style="width:${Math.min(100, item._human.score)}%"></div></div>
@@ -584,7 +780,7 @@ function renderTable(sortedItems) {
     const showSubTitle = item.resource_name && item.title && item.resource_name.toLowerCase() !== item.title.toLowerCase();
 
     return `
-      <tr>
+      <tr class="${rank <= 3 && state.sortDir === "desc" ? "is-top3" : ""}">
         <td class="col-cmp" data-label="${isZh ? "加入对比" : "Compare"}">
           <input type="checkbox" data-toggle-cmp="${esc(item.bibkey)}" ${checked} aria-label="Compare ${esc(item.name)}" />
         </td>
@@ -598,12 +794,11 @@ function renderTable(sortedItems) {
           <div class="bench-meta">${[
             venueYear(item, 40),
             tierLabel(item.tier),
-            catLabel(item.category),
-            item.llm_evaluated ? (isZh ? "评测 LLM" : "LLM-evaluated") : "",
+            directionLabel(item),
           ].filter(Boolean).map(esc).join(" · ")}</div>
         </td>
         <td class="col-cit" data-label="${t("thCitations")}" title="${isZh ? "引用影响力指数" : "Citation impact index"}: ${item.citation_score}">
-          <div class="cit-main">${formatInt(item.citations)}</div>
+          <div class="cit-main ${markClass(item.citations, marks.cit)}">${formatInt(item.citations)}</div>
           <div class="cit-sub">${Number(item.cpm || 0).toFixed(1)}${isZh ? "/月" : "/mo"}</div>
         </td>
         <td class="col-llm" data-label="${t("sortLLM")}">${llmCell}</td>
@@ -611,7 +806,7 @@ function renderTable(sortedItems) {
         <td class="col-total" data-label="${t("thTotal")}">
           <div class="score-stack">
             <div class="score-row-top">
-              <span class="total-badge">${item._total.toFixed(1)}</span>
+              <span class="total-badge ${markClass(item._total, marks.total)}">${item._total.toFixed(1)}</span>
               ${covLabel ? `<span class="partial-tag">${covLabel}</span>` : ""}
             </div>
             <div class="micro-bar"><div class="micro-bar-fill ${item._coverage === "catalog_only" ? "fill-muted" : "fill-total"}" style="width:${Math.min(100, item._total)}%"></div></div>
@@ -672,61 +867,113 @@ function renderCompareDock(allEnriched) {
 function renderAnalytics(allEnriched) {
   if (!state.meta) return;
   document.getElementById("chart-yearly").innerHTML = renderYearlyTrendSVG(state.meta.by_year || {});
+  document.getElementById("year-count-tag").textContent = `n = ${formatInt(state.meta.total_papers || 0)}`;
+  document.getElementById("cat-count-tag").textContent = `n = ${DIRECTIONS.length - 1}`;
   document.getElementById("chart-categories").innerHTML = renderCategoryBarsHTML(state.meta.by_category || {}, state.lang);
-  document.getElementById("chart-scatter").innerHTML = renderQuadrantScatterSVG(allEnriched, state.lang);
   const auditedCount = allEnriched.filter(x => typeof x.llm_score === "number").length;
   document.getElementById("scatter-count-tag").textContent = `n = ${auditedCount}`;
-  document.getElementById("chart-dimensions").innerHTML = renderDimensionHealthHTML(state.meta.dim_distribution || {}, state.lang);
+  const noAuditYet = `<p class="small-muted" style="margin:24px 0;text-align:center;">${state.lang === "zh"
+    ? "这一名单的 LLM 审计尚未进行，审计完成后在这里显示。"
+    : "The LLM audit of this list has not been run yet; results will appear here once it is done."}</p>`;
+  document.getElementById("chart-scatter").innerHTML = auditedCount ? renderQuadrantScatterSVG(allEnriched, state.lang) : noAuditYet;
+  const hasDimData = Object.values(state.meta.dim_distribution || {}).some(c => Object.keys(c || {}).length);
+  document.getElementById("chart-dimensions").innerHTML = hasDimData ? renderDimensionHealthHTML(state.meta.dim_distribution, state.lang) : noAuditYet;
 }
 
 function renderMethodology() {
   const isZh = state.lang === "zh";
   const host = document.getElementById("rubric-grid");
-  host.innerHTML = DOMAIN_META.map(dom => {
-    const dims = DIM_RUBRIC.filter(d => d.domain === dom.code);
+  const byId = new Map(RUBRIC_CRITERIA.map(c => [c.id, c]));
+  const tx = (zh, en) => esc(isZh ? zh : en);
+  const cell = items => {
+    const lis = items.map((c, i) => `<li>${c.tz && c.tz !== items[i - 1]?.tz ? `<span class="rubric-type">${tx(c.tz, c.te)}</span>` : ""}${tx(c.zh, c.en)}</li>`).join("");
+    return `<ul class="rubric-list${items.length > 1 ? "" : " single"}">${lis}</ul>`;
+  };
+
+  const scoring = `
+    <div class="rubric-domain-card rubric-scoring">
+      <div class="rubric-domain-head">
+        <strong>${isZh ? "得分与总分" : "Scores and Total"}</strong>
+        <span class="pill">16 ${isZh ? "条标准" : "criteria"} · 0/1/2</span>
+      </div>
+      <div class="rubric-scoring-body">
+        <div>
+          <h5>${isZh ? "计算方式" : "How scores combine"}</h5>
+          <ul class="rubric-list">
+            <li>${isZh ? "组得分 = 该组得分之和 ÷（2 × 该组标准数），为 0–100%。分母固定：可用 10 分、可信 12 分、可解释 10 分。" : "Group score = sum of the group's scores ÷ (2 × number of criteria), 0–100%. Fixed denominators: Usability 10, Trustworthiness 12, Interpretability 10."}</li>
+            <li>${isZh ? "总分 = 三组得分的平均，三组等权，避免条数较多的可信组占更大比重。" : "Total = mean of the three group scores, weighted equally so the larger Trustworthiness group does not dominate."}</li>
+            <li>${isZh ? "排名和比较在同一主方向内进行。" : "Rankings and comparisons are made within the same main direction."}</li>
+          </ul>
+        </div>
+        <div>
+          <h5>${isZh ? "证据状态" : "Evidence status"}</h5>
+          <ul class="rubric-list">
+            <li>${isZh ? "只在低于 2 分时判断一件事：得到更高一档所需的信息，论文写了没有。它不影响分数，只说明为什么丢分。" : "For scores below 2 only: did the paper report what the next level needs? It does not change the score; it shows why points were lost."}</li>
+            <li><strong>${isZh ? "写了" : "Reported"}</strong>${isZh ? "：论文写到了，只是做法按规则只够这一档（含明确说没有做的）。" : ": the paper describes it, but it only qualifies for this level (including an explicit “no”)."}</li>
+            <li><strong>${isZh ? "没写" : "Not reported"}</strong>${isZh ? "：正文、表图和附录中都找不到，或说得含糊、无法确认。缺的不止一项时，有一项没写就算没写。" : ": not found in the text, tables, figures or appendix, or too vague to confirm. If several things are missing, one unreported item is enough."}</li>
+            <li>${isZh ? "C11、C12、C15、C16 不记证据状态。" : "C11, C12, C15 and C16 carry no evidence status."}</li>
+          </ul>
+        </div>
+        <div>
+          <h5>${isZh ? "提示标记（由程序得出，不进总分）" : "Flags (set by program, not in the total)"}</h5>
+          <ul class="rubric-list">
+            <li>${isZh ? "C1 = 0 标为“不可获取”，C2 = 0 标为“无法评测”，不进入推荐短名单。" : "C1 = 0 is flagged “not obtainable” and C2 = 0 “not evaluable”; neither enters a shortlist."}</li>
+            <li>${isZh ? "快照日不可用：数据链接失效，或评测平台已停止提交且测试数据不发布。" : "Unavailable on the snapshot date: dead data links, or a closed evaluation platform with unreleased test data."}</li>
+            <li>${isZh ? "饱和提示：剩余空间 =（满分 − 最好成绩）÷（满分 − 平凡基线）低于 0.1（阈值初定）时，标为“发表时已接近满分”。所需数值另行提取，不属于打分内容。" : "Saturation: when headroom = (max − best) ÷ (max − trivial baseline) is below 0.1 (provisional), flagged “near ceiling at publication”. The numbers are extracted separately, not as part of scoring."}</li>
+          </ul>
+        </div>
+      </div>
+    </div>`;
+
+  host.innerHTML = scoring + RUBRIC_GROUPS.map(g => {
+    const rows = g.ids.map(id => byId.get(id)).filter(Boolean);
     return `
       <div class="rubric-domain-card">
         <div class="rubric-domain-head">
           <div>
-            <strong class="mono" style="color:var(--accent);margin-right:8px;">${dom.code}</strong>
-            <strong>${isZh ? dom.zh : dom.en}</strong>
-            <span style="color:var(--ink-muted);margin-left:10px;font-size:12.5px;">${isZh ? dom.questionZh : dom.questionEn}</span>
+            <strong>${tx(g.zh, g.en)}</strong>
+            <span class="rubric-question">${tx(g.qZh, g.qEn)}</span>
           </div>
-          <span class="pill">${dims.length} ${isZh ? "维度" : "Dims"}</span>
+          <span class="pill">${rows.length} ${isZh ? "条标准" : "criteria"} · ${isZh ? "满分" : "max"} ${rows.length * 2}</span>
         </div>
         <div class="table-scroll">
           <table class="rubric-table">
             <thead>
               <tr>
-                <th style="width:64px;">ID</th>
-                <th style="width:170px;">${isZh ? "维度" : "Dimension"}</th>
-                <th>0</th>
-                <th>1</th>
-                <th>2</th>
-                <th style="width:140px;">NA</th>
+                <th class="rubric-col-id">ID</th>
+                <th class="rubric-col-name">${isZh ? "标准" : "Criterion"}</th>
+                <th class="rubric-col-score">2</th>
+                <th class="rubric-col-score">1</th>
+                <th class="rubric-col-score">0</th>
               </tr>
             </thead>
             <tbody>
-              ${dims.map(d => `
-                <tr>
-                  <td class="mono" style="font-weight:700;color:var(--accent);">${d.id}</td>
-                  <td><strong>${esc(isZh ? d.zh : d.en)}</strong></td>
-                  <td>${esc(d.s0)}</td>
-                  <td>${esc(d.s1)}</td>
-                  <td style="color:var(--emerald);font-weight:600;">${esc(d.s2)}</td>
-                  <td style="color:var(--ink-muted);">${esc(d.na)}</td>
+              ${rows.map(c => `
+                <tr class="${c.notes ? "has-notes" : ""}">
+                  <td class="mono rubric-id">${c.id}</td>
+                  <td>
+                    <strong>${tx(c.zh, c.en)}</strong>
+                    <p class="rubric-desc">${tx(c.descZh, c.descEn)}</p>
+                  </td>
+                  <td class="rubric-s2">${cell(c.s2)}</td>
+                  <td>${cell(c.s1)}</td>
+                  <td>${cell(c.s0)}</td>
                 </tr>
+                ${c.notes ? `<tr class="rubric-notes-row"><td></td><td colspan="4"><ul class="rubric-list rubric-notes">${c.notes.map(n => `<li>${tx(n.zh, n.en)}</li>`).join("")}</ul></td></tr>` : ""}
               `).join("")}
             </tbody>
           </table>
         </div>
       </div>
     `;
-  }).join("");
+  }).join("") + `<p class="rubric-source">${isZh
+    ? `来源：医学 AI Benchmark 打分审计表（试用版，${RUBRIC_DATE}）。描述项审计只用于区分使用场景、不打分，未在本页列出。`
+    : `Source: Medical Benchmark Audit: Scoring Form (pilot version, ${RUBRIC_DATE}). The descriptive items are used only to tell use cases apart, are not scored, and are not listed here.`}</p>`;
 }
 
 function renderAll() {
   applyI18n();
+  renderSelfAuditGrid();
   renderAuthUI();
   renderStoragePill();
   renderFooterStats();
@@ -739,7 +986,9 @@ function renderAll() {
   const filtered = filterItems(allEnriched);
   renderRecommendations(filtered);
   const sorted = sortItems(filtered);
+  state.lastSorted = sorted;
   renderTable(sorted);
+  renderCiteBlock();
   renderCompareDock(allEnriched);
 
   if (state.view === "analytics") renderAnalytics(allEnriched);
@@ -780,7 +1029,7 @@ function renderAuthUI() {
 
   if (!state.auth.user) {
     slot.innerHTML = `
-      <button type="button" class="btn btn-xs btn-github" id="btn-github-login">
+      <button type="button" class="btn btn-xs btn-github" id="btn-github-login" aria-label="${esc(t("btnLoginGithub"))}" title="${esc(t("btnLoginGithub"))}">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
           <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
         </svg>
@@ -869,6 +1118,14 @@ function renderMySubmissionsBanner() {
 function selfChecklistSummary(dims) {
   const vals = Object.values(dims || {});
   return vals.length ? { yes: vals.filter(v => v === 2).length, total: vals.length } : null;
+}
+
+// Labels for a submitter's ticks; keys from an older checklist are shown as they are
+function selfChecklistPills(dims) {
+  return Object.entries(dims || {}).map(([k, v]) => {
+    const name = /^C\d+$/.test(k) ? `${k} · ${criterionLabel(k)}` : k;
+    return `<span class="score-pill ${v === 2 ? "sp-2" : "sp-na"}">${esc(name)}${v === 2 ? " ✓" : ""}</span>`;
+  }).join(" ");
 }
 
 function renderModerationView() {
@@ -996,6 +1253,7 @@ function openDrawer(bibkey, scrollToRating = false) {
   state.activeDrawerBib = bibkey;
   renderDrawerContent(item, scrollToRating);
   document.getElementById("detail-backdrop").classList.remove("hidden");
+  if (!scrollToRating) document.getElementById("drawer-body").scrollTop = 0;
   document.body.style.overflow = "hidden";
 }
 
@@ -1013,91 +1271,70 @@ function renderDrawerContent(item, scrollToRating) {
   document.getElementById("drawer-badges").innerHTML = `
     ${auditBadgeHTML(item.audit_status)}
     ${tierBadgeHTML(item.tier)}
-    <span class="pill">${esc(catLabel(item.category))}</span>
+    <span class="pill">${esc(directionLabel(item))}</span>
     <span class="pill mono">${esc(item.bibkey)}</span>
   `;
 
   // Audit Section
   let auditSectionHTML = "";
-  if (audit && audit.schema.startsWith("v1.")) {
-    const radar = renderRadarSVG([{ label: item.name, scores: audit.domain_scores }], 210, state.lang);
-    const domainBars = DOMAIN_META.map(dm => {
-      const val = audit.domain_scores[dm.code];
+  if (audit && audit.schema === RUBRIC_SCHEMA && item.group_scores) {
+    const tx = (pair) => esc(isZh ? pair[0] : pair[1]);
+    const groupBars = RUBRIC_GROUPS.map(g => {
+      const val = item.group_scores[g.code];
       return `
         <div class="domain-bar-row">
           <div class="domain-bar-head">
-            <span><strong class="mono">${dm.code}</strong> ${isZh ? dm.zh : dm.en}</span>
-            <strong class="mono">${val !== null ? val.toFixed(1) : "NA"}</strong>
+            <span><strong>${esc(isZh ? g.zh : g.en)}</strong> <span class="small-muted">${g.ids[0]}–${g.ids[g.ids.length - 1]}</span></span>
+            <strong class="mono">${typeof val === "number" ? val.toFixed(1) : "—"}%</strong>
           </div>
           <div class="micro-bar"><div class="micro-bar-fill fill-teal" style="width:${val ?? 0}%"></div></div>
         </div>
       `;
     }).join("");
 
-    const d = audit.descriptors || {};
-    const kf = audit.key_facts || {};
-    const overlapWarning = (d.generator_overlap === "same_model" || d.generator_overlap === "same_family" || d.judge_overlap === "same_model" || d.judge_overlap === "same_family")
-      ? `<span class="pill pill-rose">Circularity Risk: Generator/Judge Overlap (${esc(d.generator_overlap)} / ${esc(d.judge_overlap)})</span>`
-      : "";
-
-    const evidenceRows = DIM_RUBRIC.map(dr => {
-      const sc = audit.dimensions[dr.id];
-      const q = audit.evidence[dr.id];
-      const lbl = sc === 2 ? "2 · Full" : sc === 1 ? "1 · Part" : sc === 0 ? "0 · None" : "NA";
-      return `
-        <div class="evidence-row">
-          <span class="score-pill ${scorePillClass(sc)}">${lbl}</span>
-          <div><strong class="mono">${dr.id}</strong><br/><span style="color:var(--ink-muted);font-size:12px;">${esc(isZh ? dr.zh : dr.en)}</span></div>
-          <p class="evidence-quote ${q ? "" : "empty"}">${q ? `“${esc(q)}”` : (sc === "NA" ? (isZh ? "该维度不适用" : "Not applicable") : (isZh ? "论文正文未报告相关证据" : "Not reported in paper text"))}</p>
-        </div>
-      `;
+    const groupLists = RUBRIC_GROUPS.map(g => {
+      const rows = g.ids.map(id => {
+        const c = (audit.criteria || {})[id] || {};
+        const sc = c.score;
+        const status = sc === 2 ? EVIDENCE_STATUS_FULL : EVIDENCE_STATUS[c.status];
+        const quote = (c.quote || "").trim();
+        const empty = c.status === "not_reported"
+          ? (isZh ? "论文没写" : "Not reported in the paper")
+          : (isZh ? "未记录原文摘录" : "No quote recorded");
+        return `
+          <div class="evidence-row">
+            <span class="score-pill ${scorePillClass(sc)}">${typeof sc === "number" ? sc : "—"}</span>
+            <div><strong class="mono">${id}</strong><br/><span style="color:var(--ink-muted);font-size:12px;">${esc(criterionLabel(id))}</span>${status ? `<br/><span class="evidence-status st-${esc(c.status)}">${tx(status)}</span>` : ""}</div>
+            <p class="evidence-quote ${quote ? "" : "empty"}">${quote ? `“${esc(quote)}”` : empty}${c.loc ? `<span class="evidence-loc">${esc(c.loc)}</span>` : ""}</p>
+          </div>
+        `;
+      }).join("");
+      return `<h4 class="evidence-group-title">${esc(isZh ? g.zh : g.en)} <span class="small-muted">${esc(isZh ? g.qZh : g.qEn)}</span></h4><div class="evidence-list">${rows}</div>`;
     }).join("");
 
     auditSectionHTML = `
       <div class="drawer-section">
         <h3 class="drawer-section-title">
-          <span>${isZh ? `LLM 证据审计详情 (${audit.schema} · ${audit.n_scored_dims} 适用维度)` : `LLM Evidence Audit (${audit.schema} · ${audit.n_scored_dims} dims)`}</span>
-          ${overlapWarning}
+          <span>${isZh ? `审计结果${audit.audited_at ? `（${esc(audit.audited_at)}）` : ""}` : `Audit Result${audit.audited_at ? ` (${esc(audit.audited_at)})` : ""}`}</span>
         </h3>
-        <div class="radar-layout">
-          <div>${radar}</div>
-          <div class="domain-bars">${domainBars}</div>
+        <div class="audit-summary">
+          <div class="audit-total">
+            <div class="audit-total-val mono">${item.llm_score.toFixed(1)}</div>
+            <div class="small-muted">${isZh ? "总分（三组平均）" : "Total (mean of groups)"}</div>
+            ${item.n_not_reported ? `<div class="small-muted">${isZh ? `${item.n_not_reported} 条因论文没写而丢分` : `Points lost because not reported: ${item.n_not_reported}`}</div>` : ""}
+          </div>
+          <div class="domain-bars">${groupBars}</div>
         </div>
-        <div class="facts-grid">
-          <div class="fact-box"><div class="fact-box-label">${isZh ? "模态 & 输入构成" : "Modalities & Composition"}</div><div>${esc((d.modalities || []).join(", ") || "—")} (${esc(d.item_composition || "—")})</div></div>
-          <div class="fact-box"><div class="fact-box-label">${isZh ? "任务 & 临床环节" : "Task & Clinical Stage"}</div><div>${esc((d.task_types || []).join(", ") || "—")} · ${esc((d.clinical_stage || []).join(", ") || "—")}</div></div>
-          <div class="fact-box"><div class="fact-box-label">${isZh ? "规模 (总样本 / 测试集)" : "Scale (Total / Test Items)"}</div><div class="mono">${d.n_items ?? "—"} / ${d.n_test_items ?? "—"} ${d.n_centers ? `(${d.n_centers} centers)` : ""}</div></div>
-          <div class="fact-box"><div class="fact-box-label">${isZh ? "参考标准 & 一致性" : "Reference & Agreement"}</div><div>${esc((kf.reference_sources || []).join(", ") || "—")} ${kf.agreement_value ? `· <strong>${esc(kf.agreement_value)}</strong>` : ""}</div></div>
-          <div class="fact-box"><div class="fact-box-label">${isZh ? "评测划分 & 外部验证" : "Eval Split & External Val"}</div><div>${esc(kf.eval_design || "—")} (${esc(kf.split_unit || "—")}) · ${esc(kf.external_evaluation || "none")}</div></div>
-          <div class="fact-box"><div class="fact-box-label">${isZh ? "最佳报道结果" : "Best Reported Result"}</div><div>${esc(d.best_result || "—")}</div></div>
-        </div>
+        ${(item.flags || []).length ? `<div class="flag-row" style="margin-top:10px;">${flagTagsHTML(item)}</div>` : ""}
       </div>
 
       <div class="drawer-section">
-        <h3 class="drawer-section-title">${isZh ? "21 维度逐项得分与论文原文引证" : "21-Dimension Scores & Verbatim Paper Quotes"}</h3>
-        <div class="evidence-list">${evidenceRows}</div>
-      </div>
-    `;
-  } else if (audit && audit.schema === "pilot_v0.8") {
-    const kf = audit.key_facts || {};
-    const dimPills = Object.entries(audit.dimensions).map(([k, v]) => `
-      <span class="score-pill ${scorePillClass(v)}" style="margin:2px;">${esc(k)}=${esc(v)}</span>
-    `).join("");
-    auditSectionHTML = `
-      <div class="drawer-section">
-        <h3 class="drawer-section-title">${isZh ? "Pilot v0.8 真实人工裁定审计记录" : "Pilot v0.8 Adjudicated Ground-Truth Audit"}</h3>
-        <p class="small-muted" style="margin-bottom:10px;">${isZh ? "该知名基准来自前期 10 篇 Pilot Ground-Truth 精标集，待下一轮统一重跑 v1.5 21 维度审计。" : "Audited in the adjudicated Pilot v0.8 ground-truth set; queued for unified v1.5 re-audit."}</p>
-        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px;">${dimPills}</div>
-        <div class="facts-grid">
-          <div class="fact-box"><div class="fact-box-label">Gold Source</div><div>${esc((kf.reference_sources || []).join(", ") || "—")}</div></div>
-          <div class="fact-box"><div class="fact-box-label">Clinicians / Verification</div><div class="mono">${kf.annotator_n ?? "—"} clinicians · ${kf.verification_fraction != null ? Math.round(kf.verification_fraction * 100) + "%" : "—"}</div></div>
-        </div>
+        <h3 class="drawer-section-title">${isZh ? "16 条标准逐条得分与论文原文摘录" : "Scores and Paper Quotes for All 16 Criteria"}</h3>
+        ${groupLists}
       </div>
     `;
   } else if (item.audit_status === "self_audited") {
-    const dimPills = Object.entries(item.self_audit_dimensions || {}).map(([k, v]) =>
-      `<span class="score-pill ${scorePillClass(v)}">${esc(k)}=${esc(v)}</span>`
-    ).join(" ");
+    const dimPills = selfChecklistPills(item.self_audit_dimensions);
     auditSectionHTML = `
       <div class="drawer-section">
         <h3 class="drawer-section-title">${isZh ? "投稿者自评清单（未经核验，不计入任何分数）" : "Submitter's Own Checklist (unverified, not scored)"}</h3>
@@ -1114,13 +1351,11 @@ function renderDrawerContent(item, scrollToRating) {
   } else {
     auditSectionHTML = `
       <div class="drawer-section">
-        <h3 class="drawer-section-title">${isZh ? "全文入库四闭环核验引文 (待全量 v1.5 审计)" : "Full-Text Screening Evidence (Queued for Full v1.5 Audit)"}</h3>
-        <div class="evidence-list">
-          <div class="evidence-row"><span class="score-pill sp-2">Resource</span><div><strong>${isZh ? "提出基准" : "Proposed"}</strong></div><p class="evidence-quote">${esc(item.quotes?.resource || "—")}</p></div>
-          <div class="evidence-row"><span class="score-pill sp-2">Test Rule</span><div><strong>${isZh ? "测试集规则" : "Test Split"}</strong></div><p class="evidence-quote">${esc(item.quotes?.test_rule || "—")}</p></div>
-          <div class="evidence-row"><span class="score-pill sp-2">Reference</span><div><strong>${isZh ? "参考标准" : "Reference"}</strong></div><p class="evidence-quote">${esc(item.quotes?.reference || "—")}</p></div>
-          <div class="evidence-row"><span class="score-pill sp-2">Result</span><div><strong>${isZh ? "评测结果" : "Result"}</strong></div><p class="evidence-quote">${esc(item.quotes?.result || "—")}</p></div>
-        </div>
+        <h3 class="drawer-section-title">${isZh ? "尚未审计" : "Not Yet Audited"}</h3>
+        <p class="small-muted">${isZh
+          ? "这篇论文已通过检索、初筛和全文判定，进入审计总表，LLM 证据审计尚未进行。下面是全文判定时记录的资源描述。"
+          : "This paper passed retrieval, screening and full-text review and is on the audit master list; its LLM evidence audit has not been run yet. Below is the resource described at full-text review."}</p>
+        ${item.resource_desc ? `<div class="resource-note"><strong>${isZh ? "资源：" : "Resource:"}</strong> ${esc(item.resource_desc)}</div>` : ""}
       </div>
     `;
   }
@@ -1167,9 +1402,10 @@ function renderDrawerContent(item, scrollToRating) {
     <div>
       <h2 class="drawer-title" id="drawer-title">${esc(item.name)}</h2>
       <p class="drawer-paper-title">${esc(item.title)}</p>
+      ${item.authors ? `<p class="small-muted" style="margin:4px 0 0;">${esc(shortAuthors(item.authors))}</p>` : ""}
       <div class="drawer-links">
         <span>${esc(venueYear(item))}</span>
-        ${doiUrl ? `<span>·</span><a href="${esc(doiUrl)}" target="_blank" rel="noopener">Paper / DOI ↗</a>` : ""}
+        ${paperUrl(item) ? `<span>·</span><a href="${esc(paperUrl(item))}" target="_blank" rel="noopener">${doiUrl ? "Paper / DOI" : (item.arxiv ? "arXiv" : "Paper")} ↗</a>` : ""}
         ${safeHttpUrl(item.repo_url) ? `<span>·</span><a href="${esc(safeHttpUrl(item.repo_url))}" target="_blank" rel="noopener">Dataset / Code ↗</a>` : ""}
         <span>·</span>
         <button type="button" class="btn-link" id="btn-copy-bib">Copy BibTeX</button>
@@ -1186,7 +1422,7 @@ function renderDrawerContent(item, scrollToRating) {
       <div class="summary-tile">
         <div class="summary-tile-label">${isZh ? "LLM 审计分" : "LLM audit"}</div>
         <div class="summary-tile-val" style="color:var(--accent)">${item.llm_score !== null ? item.llm_score.toFixed(1) : "—"}</div>
-        <div class="summary-tile-sub">${item.llm_score !== null ? esc(item.audit_status) : (isZh ? "尚未审计" : "Not audited")}</div>
+        <div class="summary-tile-sub">${item.llm_score !== null ? (isZh ? "16 条标准" : "16 criteria") : (isZh ? "尚未审计" : "Not audited")}</div>
       </div>
       <div class="summary-tile">
         <div class="summary-tile-label">${isZh ? "人工评分" : "Human score"}</div>
@@ -1205,7 +1441,7 @@ function renderDrawerContent(item, scrollToRating) {
     <div class="drawer-section" id="drawer-rating-section">
       <h3 class="drawer-section-title">
         <span>${isZh ? "我要打分" : "Rate this benchmark"}</span>
-        <span class="mono" style="color:var(--second);" id="rate-live-preview">${initOverall} / 100</span>
+        <span class="mono ${needGithubForRate ? "hidden" : ""}" style="color:var(--second);" id="rate-live-preview">${initOverall} / 100</span>
       </h3>
       ${needGithubForRate ? `
         <div class="auth-gate-box">
@@ -1271,7 +1507,7 @@ function renderDrawerContent(item, scrollToRating) {
 
   // Bind Copy BibTeX
   document.getElementById("btn-copy-bib")?.addEventListener("click", () => {
-    const bibtex = `@article{${item.bibkey},\n  title={${item.title}},\n  journal={${item.venue}},\n  year={${item.year || 2026}},\n  doi={${item.doi || ""}}\n}`;
+    const bibtex = buildBibtex(item);
     navigator.clipboard?.writeText(bibtex);
     showToast(isZh ? "已复制 BibTeX 到剪贴板" : "BibTeX copied to clipboard");
   });
@@ -1360,11 +1596,18 @@ function openCompareModal() {
   const isZh = state.lang === "zh";
   const colors = ["var(--series-1)", "var(--series-2)", "var(--series-3)"];
 
-  const radarSeries = selected.map((it, i) => ({
-    label: it.name,
-    scores: it.domain_scores || { CV: 0, DP: 0, RS: 0, EV: 0, TR: 0 },
-    color: colors[i],
-  }));
+  // Group scores side by side; unaudited papers are left out rather than drawn as 0 ("missing")
+  const auditedSel = selected.map((it, i) => ({ it, color: colors[i] })).filter(x => x.it.group_scores);
+  const groupChartHTML = auditedSel.length
+    ? `<div class="compare-groups">${RUBRIC_GROUPS.map(g => `
+        <div class="compare-group">
+          <div class="compare-group-name">${esc(isZh ? g.zh : g.en)}</div>
+          ${auditedSel.map(({ it, color }) => {
+            const v = it.group_scores[g.code];
+            return `<div class="compare-bar-row" title="${esc(it.name)}: ${v.toFixed(1)}%"><div class="compare-bar"><span style="width:${v}%;background:${color};"></span></div><span class="mono">${v.toFixed(0)}</span></div>`;
+          }).join("")}
+        </div>`).join("")}</div>`
+    : `<div style="display:flex;align-items:center;justify-content:center;min-height:160px;padding:0 16px;text-align:center;color:var(--ink-muted);font-size:13px;">${isZh ? "所选基准尚未审计，暂无组得分可比较。" : "None of the selected benchmarks has been audited yet, so there are no group scores to compare."}</div>`;
 
   const legendHTML = selected.map((it, i) => `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
@@ -1380,25 +1623,33 @@ function openCompareModal() {
     [isZh ? "综合分" : "Total Score", it => `<strong class="mono" style="font-size:15px;">${it._total.toFixed(1)}</strong>`],
     [isZh ? "LLM 审计分" : "LLM Audit Score", it => `<strong class="mono" style="color:var(--accent)">${it.llm_score !== null ? it.llm_score.toFixed(1) : (isZh ? "待审计" : "Pending")}</strong>`],
     [isZh ? "人工社区分" : "Human Score", it => `<strong class="mono" style="color:var(--second)">${it._human.score !== null ? `${it._human.score.toFixed(1)} (${it._human.count})` : (isZh ? "暂无" : "Unrated")}</strong>`],
-    [isZh ? "引用（月均）" : "Citations (/mo)", it => `<strong class="mono">${formatInt(it.citations)}</strong> <span class="mono" style="color:var(--ink-muted)">(${it.cpm}/mo)</span>`],
-    [isZh ? "数据获取" : "Data Access", it => esc(it.data_access || (it.items_released ? "public" : "not_stated"))],
-    [isZh ? "涵盖模态" : "Modalities", it => esc((it.modalities || []).join(", ") || "—")],
-    ...DOMAIN_META.map(dm => [
-      `${dm.code} · ${isZh ? dm.zh : dm.en}`,
+    [isZh ? "引用（月均）" : "Citations (/mo)", it => `<strong class="mono">${formatInt(it.citations)}</strong> <span class="mono" style="color:var(--ink-muted)">(${Number(it.cpm || 0).toFixed(1)}${isZh ? "/月" : "/mo"})</span>`],
+    [isZh ? "提示标记" : "Flags", it => (flagTagsHTML(it) && `<div class="flag-row" style="margin-top:0;">${flagTagsHTML(it)}</div>`) || `<span style="color:var(--ink-faint)">—</span>`],
+    ...RUBRIC_GROUPS.map(g => [
+      `${isZh ? g.zh : g.en} <span class="small-muted">${isZh ? "组得分" : "group"}</span>`,
       it => {
-        const v = it.domain_scores ? it.domain_scores[dm.code] : null;
-        return typeof v === "number" ? `<span class="domain-dot ${domainClass(v)}" style="font-size:12px;padding:2px 8px;">${v.toFixed(1)}</span>` : `<span style="color:var(--ink-faint)">—</span>`;
+        const v = it.group_scores ? it.group_scores[g.code] : null;
+        return typeof v === "number" ? `<span class="domain-dot ${domainClass(v)}" style="font-size:12px;padding:2px 8px;">${v.toFixed(1)}%</span>` : `<span style="color:var(--ink-faint)">—</span>`;
+      },
+    ]),
+    ...RUBRIC_CRITERIA.map(c => [
+      `<span class="mono">${c.id}</span> · ${esc(isZh ? c.zh : c.en)}`,
+      it => {
+        const v = it.criteria_scores ? it.criteria_scores[c.id] : null;
+        return typeof v === "number" ? `<span class="score-pill ${scorePillClass(v)}">${v}</span>` : `<span style="color:var(--ink-faint)">—</span>`;
       },
     ]),
   ];
 
   document.getElementById("compare-body").innerHTML = `
     <div class="compare-top-grid">
-      <div>${renderRadarSVG(radarSeries, 240, state.lang)}</div>
       <div>
-        <h4 style="margin:0 0 10px;">${isZh ? "5 域审计雷达叠加图 (CV · DP · RS · EV · TR)" : "5-Domain Audit Radar Overlay"}</h4>
+        <h4 style="margin:0 0 10px;">${isZh ? "三组得分（0–100%）" : "Group Scores (0–100%)"}</h4>
+        ${groupChartHTML}
+      </div>
+      <div>
         ${legendHTML}
-        <p class="small-muted" style="margin-top:10px;">${isZh ? "提示：可优先挑选在 RS (参考标准) 与 EV (评测设计) 均衡突出的 2–3 个基准组合，兼顾高引老牌基线与高严谨新基准。" : "Tip: Pair 1 widely cited anchor with 1–2 benchmarks strong in RS (Reference Standard) & EV (Evaluation Design)."}</p>
+        <p class="small-muted" style="margin-top:10px;">${isZh ? "提示：先看可用组，拿不到或无法评测的基准不进入推荐；再比较可信组，看答案和评分是否可靠。" : "Tip: check the Usability group first, since benchmarks you cannot obtain or evaluate are never recommended; then compare the Trustworthiness group for reliable answers and scoring."}</p>
       </div>
     </div>
     <div class="table-scroll">
@@ -1430,6 +1681,20 @@ function closeCompareModal() {
 }
 
 // ==================== Submit New Benchmark Modal ====================
+// Self-checklist: one box per criterion, re-rendered on language change with ticks kept
+function renderSelfAuditGrid() {
+  const host = document.getElementById("self-audit-grid");
+  if (!host) return;
+  const isZh = state.lang === "zh";
+  const checked = new Set([...host.querySelectorAll("input[data-dim]:checked")].map(b => b.getAttribute("data-dim")));
+  host.innerHTML = RUBRIC_GROUPS.map(g => `
+    <div class="self-audit-group">${esc(isZh ? g.zh : g.en)}</div>
+    ${g.ids.map(id => `
+      <label class="audit-check-item"><input type="checkbox" data-dim="${id}" ${checked.has(id) ? "checked" : ""} /><div><strong>${id} · ${esc(criterionLabel(id))}</strong><span>${esc(isZh ? RUBRIC_BRIEF[id][0] : RUBRIC_BRIEF[id][1])}</span></div></label>
+    `).join("")}
+  `).join("");
+}
+
 function computeSelfAuditDraft() {
   const checkedDims = {};
   const boxes = document.querySelectorAll("#self-audit-grid input[type='checkbox']");
@@ -1521,7 +1786,7 @@ function buildSubmissionPayload() {
   return {
     name: String(fd.get("name") || "").trim(),
     title: String(fd.get("title") || "").trim(),
-    category: String(fd.get("category") || "临床诊疗"),
+    category: String(fd.get("category") || "other"),
     venue: String(fd.get("venue") || "").trim(),
     year: Number(fd.get("year") || 2026),
     doi: String(fd.get("doi") || "").trim(),
@@ -1537,9 +1802,9 @@ function buildSubmissionPayload() {
     data_access: document.getElementById("sub-released").checked ? "public" : "on_request",
     tier: "community_submitted",
     llm_score: null,
-    domain_scores: null,
-    n_scored_dims: 0,
-    highlights: [],
+    group_scores: null,
+    criteria_scores: null,
+    flags: [],
     self_audit_dimensions: selfAudit ? selfAudit.checkedDims : {},
   };
 }
@@ -1552,6 +1817,7 @@ function bindEvents() {
       state.view = btn.getAttribute("data-view");
       document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b === btn));
       document.querySelectorAll(".view-section").forEach(sec => sec.classList.toggle("active", sec.id === `view-${state.view}`));
+      btn.scrollIntoView({ block: "nearest", inline: "nearest" }); // phones: the tab strip scrolls sideways
       renderAll();
     });
   });
@@ -1670,24 +1936,16 @@ function bindEvents() {
   };
   bindSelect("filter-audit", "audit");
   bindSelect("filter-tier", "tier");
-  bindSelect("filter-role", "role");
-  bindSelect("filter-llm", "llmEval");
+  bindSelect("filter-imaging", "imaging");
   bindSelect("filter-year", "year");
 
-  document.getElementById("filter-open").addEventListener("change", (e) => {
-    state.filters.openOnly = e.target.checked;
-    state.page = 1;
-    renderAll();
-  });
-
   document.getElementById("btn-reset-filters").addEventListener("click", () => {
-    state.filters = { category: "ALL", search: "", audit: "all", tier: "all", role: "all", llmEval: "all", year: "all", openOnly: false };
+    state.filters = { category: "ALL", search: "", audit: "all", tier: "all", imaging: "all", year: "all" };
     searchInput.value = "";
     clearBtn.classList.add("hidden");
-    ["filter-audit", "filter-tier", "filter-role", "filter-llm", "filter-year"].forEach(id => {
+    ["filter-audit", "filter-tier", "filter-imaging", "filter-year"].forEach(id => {
       document.getElementById(id).value = "all";
     });
-    document.getElementById("filter-open").checked = false;
     state.page = 1;
     renderAll();
   });
@@ -1967,10 +2225,24 @@ function bindEvents() {
 }
 
 // ==================== Bootstrap ====================
+function bindPreviewEvents() {
+  document.getElementById("btn-export-bib")?.addEventListener("click", () => exportFiltered("bib"));
+  document.getElementById("btn-export-csv")?.addEventListener("click", () => exportFiltered("csv"));
+  document.getElementById("btn-cite-copy")?.addEventListener("click", () => {
+    navigator.clipboard?.writeText(siteBibtex());
+    showToast(state.lang === "zh" ? "已复制 BibTeX 到剪贴板" : "BibTeX copied to clipboard");
+  });
+  document.getElementById("btn-cite-download")?.addEventListener("click", () => {
+    downloadText("medbench-atlas.bib", siteBibtex() + "\n", "application/x-bibtex;charset=utf-8");
+  });
+}
+
 async function boot() {
+  applyI18n();
   try {
     await initData();
     bindEvents();
+    bindPreviewEvents();
     renderAll();
   } catch (err) {
     console.error("Failed to boot MedBench Atlas:", err);

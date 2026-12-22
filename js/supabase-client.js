@@ -140,7 +140,7 @@ export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
   const citationScore = Math.round((0.65 * cNorm + 0.35 * vNorm) * 10) / 10;
 
   // Self-checklist answers are shown as the submitter's own claims. They never
-  // fill llm_score / domain_scores / highlights, which only the LLM audit sets.
+  // fill llm_score / group_scores / criteria_scores, which only the audit sets.
   const selfDims = s.self_audit_dimensions || {};
 
   return {
@@ -171,10 +171,10 @@ export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
     citation_score: citationScore,
     audit_status: Object.keys(selfDims).length ? "self_audited" : "community_pending",
     llm_score: null,
-    domain_scores: null,
-    n_scored_dims: 0,
+    group_scores: null,
+    criteria_scores: null,
+    flags: [],
     modalities: Array.isArray(s.modalities) ? s.modalities : ["text"],
-    highlights: [],
     self_audit_dimensions: selfDims,
     submitted_by: s.submitted_by || (s.submitter_github ? `@${s.submitter_github}` : "Community"),
     submitter_github: s.submitter_github || "",
