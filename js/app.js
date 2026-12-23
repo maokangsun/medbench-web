@@ -15,7 +15,8 @@ import {
   moderateSubmissions,
   deleteSubmissionById,
 } from "./supabase-client.js";
-import { RUBRIC_GROUPS, RUBRIC_CRITERIA, RUBRIC_SCHEMA, RUBRIC_DATE, AUDIT_FLAGS, EVIDENCE_STATUS, EVIDENCE_STATUS_FULL, SHORTLIST_BLOCKING_FLAGS } from "./rubric.js";
+import { RUBRIC_GROUPS, RUBRIC_CRITERIA, RUBRIC_SCHEMA, AUDIT_FLAGS, EVIDENCE_STATUS, EVIDENCE_STATUS_FULL, SHORTLIST_BLOCKING_FLAGS } from "./rubric.js";
+import { renderRubricPage } from "./rubric-page.js";
 import { ROLE_OPTIONS, optionLabel } from "./rating-form.js";
 import { renderRatingsTab, renderRatersTab, fillSubmissionRatings, searchRatings, resetAdmin } from "./admin.js";
 import { renderBatchTab } from "./batch-import.js";
@@ -179,6 +180,14 @@ function groupChipsHTML(groupScores) {
   return `<div class="domain-dots">${RUBRIC_GROUPS.map(g => {
     const v = groupScores[g.code];
     return `<span class="domain-dot ${domainClass(v)}" title="${esc(groupLabel(g.code))}: ${typeof v === "number" ? v.toFixed(0) + "%" : "—"}">${esc(groupLabel(g.code))} ${typeof v === "number" ? v.toFixed(0) : "—"}</span>`;
+  }).join("")}</div>`;
+}
+
+// The same three scores as short lines, so the table column stays as narrow as its neighbours
+function groupLinesHTML(groupScores) {
+  return `<div class="group-lines">${RUBRIC_GROUPS.map(g => {
+    const v = groupScores[g.code];
+    return `<div><span>${esc(groupLabel(g.code))}</span><b>${typeof v === "number" ? v.toFixed(0) : "—"}</b></div>`;
   }).join("")}</div>`;
 }
 
@@ -402,7 +411,7 @@ function applyI18n() {
       : "Search benchmark name, paper title, venue, task, modality, or bibkey...";
   }
   const langBtn = document.getElementById("btn-lang");
-  if (langBtn) langBtn.textContent = state.lang === "zh" ? "EN" : "中";
+  if (langBtn) langBtn.textContent = state.lang === "zh" ? "EN" : "CN";
 }
 
 function renderKPIs(allEnriched) {
@@ -696,8 +705,8 @@ function renderTable(sortedItems) {
   tbody.innerHTML = slice.map((item, idx) => {
     const rank = start + idx + 1;
     const checked = state.compareSet.includes(item.bibkey) ? "checked" : "";
-    const domDots = item.group_scores
-      ? groupChipsHTML(item.group_scores) + ((item.flags || []).length ? `<div class="flag-row">${flagTagsHTML(item)}</div>` : "")
+    const underScore = item.group_scores
+      ? groupLinesHTML(item.group_scores)
       : item.tier === "community_submitted"
       ? `<div class="partial-tag">${isZh ? "社区投稿，尚未筛选" : "Community submission, not screened"}</div>`
       : "";
@@ -707,16 +716,15 @@ function renderTable(sortedItems) {
         <div class="score-stack">
           <div class="score-row-top">
             <span class="score-val teal ${markClass(item.llm_score, marks.llm)}">${item.llm_score.toFixed(1)}</span>
-            <span class="partial-tag">/ 100</span>
           </div>
           <div class="micro-bar"><div class="micro-bar-fill fill-teal" style="width:${Math.min(100, item.llm_score)}%"></div></div>
-          ${domDots}
+          ${underScore}
         </div>
       `
       : `
         <div class="score-stack">
           <span class="score-val muted">${isZh ? "待审计" : "Pending"}</span>
-          ${domDots}
+          ${underScore}
         </div>
       `;
 
@@ -753,6 +761,7 @@ function renderTable(sortedItems) {
           <div class="bench-cell-title">
             <button type="button" class="bench-name-link" data-open-bib="${esc(item.bibkey)}">${esc(item.name)}</button>
             ${auditBadgeHTML(item.audit_status)}
+            ${flagTagsHTML(item)}
           </div>
           ${showSubTitle ? `<div class="bench-paper-title" title="${esc(item.title)}">${esc(item.title)}</div>` : ""}
           <div class="bench-meta">${[
@@ -848,97 +857,6 @@ function renderAnalytics(allEnriched) {
   document.getElementById("chart-dimensions").innerHTML = hasDimData ? renderDimensionHealthHTML(state.meta.dim_distribution, state.lang) : "";
 }
 
-function renderMethodology() {
-  const isZh = state.lang === "zh";
-  const host = document.getElementById("rubric-grid");
-  const byId = new Map(RUBRIC_CRITERIA.map(c => [c.id, c]));
-  const tx = (zh, en) => esc(isZh ? zh : en);
-  const cell = items => {
-    const lis = items.map((c, i) => `<li>${c.tz && c.tz !== items[i - 1]?.tz ? `<span class="rubric-type">${tx(c.tz, c.te)}</span>` : ""}${tx(c.zh, c.en)}</li>`).join("");
-    return `<ul class="rubric-list${items.length > 1 ? "" : " single"}">${lis}</ul>`;
-  };
-
-  const scoring = `
-    <div class="rubric-domain-card rubric-scoring">
-      <div class="rubric-domain-head">
-        <strong>${isZh ? "得分与总分" : "Scores and Total"}</strong>
-        <span class="pill">16 ${isZh ? "条标准" : "criteria"} · 0/1/2</span>
-      </div>
-      <div class="rubric-scoring-body">
-        <div>
-          <h5>${isZh ? "计算方式" : "How scores combine"}</h5>
-          <ul class="rubric-list">
-            <li>${isZh ? "组得分 = 该组得分之和 ÷（2 × 该组标准数），为 0–100%。分母固定：可用 10 分、可信 12 分、可解释 10 分。" : "Group score = sum of the group's scores ÷ (2 × number of criteria), 0–100%. Fixed denominators: Usability 10, Trustworthiness 12, Interpretability 10."}</li>
-            <li>${isZh ? "总分 = 三组得分的平均，三组等权，避免条数较多的可信组占更大比重。" : "Total = mean of the three group scores, weighted equally so the larger Trustworthiness group does not dominate."}</li>
-            <li>${isZh ? "排名和比较在同一主方向内进行。" : "Rankings and comparisons are made within the same main direction."}</li>
-          </ul>
-        </div>
-        <div>
-          <h5>${isZh ? "证据状态" : "Evidence status"}</h5>
-          <ul class="rubric-list">
-            <li>${isZh ? "只在低于 2 分时判断一件事：得到更高一档所需的信息，论文写了没有。它不影响分数，只说明为什么丢分。" : "For scores below 2 only: did the paper report what the next level needs? It does not change the score; it shows why points were lost."}</li>
-            <li><strong>${isZh ? "写了" : "Reported"}</strong>${isZh ? "：论文写到了，只是做法按规则只够这一档（含明确说没有做的）。" : ": the paper describes it, but it only qualifies for this level (including an explicit “no”)."}</li>
-            <li><strong>${isZh ? "没写" : "Not reported"}</strong>${isZh ? "：正文、表图和附录中都找不到，或说得含糊、无法确认。缺的不止一项时，有一项没写就算没写。" : ": not found in the text, tables, figures or appendix, or too vague to confirm. If several things are missing, one unreported item is enough."}</li>
-            <li>${isZh ? "C11、C12、C15、C16 不记证据状态。" : "C11, C12, C15 and C16 carry no evidence status."}</li>
-          </ul>
-        </div>
-        <div>
-          <h5>${isZh ? "提示标记（由程序得出，不进总分）" : "Flags (set by program, not in the total)"}</h5>
-          <ul class="rubric-list">
-            <li>${isZh ? "C1 = 0 标为“不可获取”，C2 = 0 标为“无法评测”，不进入推荐短名单。" : "C1 = 0 is flagged “not obtainable” and C2 = 0 “not evaluable”; neither enters a shortlist."}</li>
-            <li>${isZh ? "快照日不可用：数据链接失效，或评测平台已停止提交且测试数据不发布。" : "Unavailable on the snapshot date: dead data links, or a closed evaluation platform with unreleased test data."}</li>
-            <li>${isZh ? "饱和提示：剩余空间 =（满分 − 最好成绩）÷（满分 − 平凡基线）低于 0.1（阈值初定）时，标为“发表时已接近满分”。所需数值另行提取，不属于打分内容。" : "Saturation: when headroom = (max − best) ÷ (max − trivial baseline) is below 0.1 (provisional), flagged “near ceiling at publication”. The numbers are extracted separately, not as part of scoring."}</li>
-          </ul>
-        </div>
-      </div>
-    </div>`;
-
-  host.innerHTML = scoring + RUBRIC_GROUPS.map(g => {
-    const rows = g.ids.map(id => byId.get(id)).filter(Boolean);
-    return `
-      <div class="rubric-domain-card">
-        <div class="rubric-domain-head">
-          <div>
-            <strong>${tx(g.zh, g.en)}</strong>
-            <span class="rubric-question">${tx(g.qZh, g.qEn)}</span>
-          </div>
-          <span class="pill">${rows.length} ${isZh ? "条标准" : "criteria"} · ${isZh ? "满分" : "max"} ${rows.length * 2}</span>
-        </div>
-        <div class="table-scroll">
-          <table class="rubric-table">
-            <thead>
-              <tr>
-                <th class="rubric-col-id">ID</th>
-                <th class="rubric-col-name">${isZh ? "标准" : "Criterion"}</th>
-                <th class="rubric-col-score">2</th>
-                <th class="rubric-col-score">1</th>
-                <th class="rubric-col-score">0</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rows.map(c => `
-                <tr class="${c.notes ? "has-notes" : ""}">
-                  <td class="mono rubric-id">${c.id}</td>
-                  <td>
-                    <strong>${tx(c.zh, c.en)}</strong>
-                    <p class="rubric-desc">${tx(c.descZh, c.descEn)}</p>
-                  </td>
-                  <td class="rubric-s2">${cell(c.s2)}</td>
-                  <td>${cell(c.s1)}</td>
-                  <td>${cell(c.s0)}</td>
-                </tr>
-                ${c.notes ? `<tr class="rubric-notes-row"><td></td><td colspan="4"><ul class="rubric-list rubric-notes">${c.notes.map(n => `<li>${tx(n.zh, n.en)}</li>`).join("")}</ul></td></tr>` : ""}
-              `).join("")}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    `;
-  }).join("") + `<p class="rubric-source">${isZh
-    ? `来源：医学 AI Benchmark 打分审计表（试用版，${RUBRIC_DATE}）。描述项审计只用于区分使用场景、不打分，未在本页列出。`
-    : `Source: Medical Benchmark Audit: Scoring Form (pilot version, ${RUBRIC_DATE}). The descriptive items are used only to tell use cases apart, are not scored, and are not listed here.`}</p>`;
-}
-
 function renderAll() {
   applyI18n();
   renderModalityOptions();
@@ -959,7 +877,7 @@ function renderAll() {
   renderCompareDock(allEnriched);
 
   if (state.view === "analytics") renderAnalytics(allEnriched);
-  if (state.view === "methodology") renderMethodology();
+  if (state.view === "methodology") renderRubricPage(document.getElementById("rubric-page"), state.lang);
   if (state.view === "mine") renderMineView();
   if (state.view === "moderation") renderModerationView();
 
@@ -973,36 +891,29 @@ function showView(view) {
   state.view = view;
   document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.getAttribute("data-view") === view));
   document.querySelectorAll(".view-section").forEach(sec => sec.classList.toggle("active", sec.id === `view-${view}`));
-  document.querySelector(".nav-tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  document.querySelector(".nav-tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" }); // phones: the tab strip scrolls sideways
+}
+
+// Opens or closes the account menu under the avatar; `refocus` puts the keyboard focus back on the avatar.
+function setAccountMenu(open, refocus = false) {
+  const btn = document.getElementById("account-btn");
+  if (!btn) return;
+  btn.setAttribute("aria-expanded", String(open));
+  document.getElementById("account-menu").classList.toggle("hidden", !open);
+  if (refocus) btn.focus();
 }
 
 function renderAuthUI() {
   const slot = document.getElementById("auth-slot");
-  const navMod = document.getElementById("nav-moderation");
-  const pendingPill = document.getElementById("pending-count-pill");
   const isZh = state.lang === "zh";
+  const supabase = state.backendMode === "supabase";
 
-  document.getElementById("nav-mine").classList.toggle("hidden", state.backendMode !== "supabase" || !state.auth.user);
   if (state.view === "mine" && !state.auth.user) showView("leaderboard");
+  if (supabase && state.view === "moderation" && !state.auth.isAdmin) showView("leaderboard");
 
-  if (state.backendMode !== "supabase") {
-    slot.innerHTML = "";
-    navMod.classList.add("hidden");
-    return;
-  }
-
-  const pendingCount = state.allSubmissions.filter(s => s.status === "pending").length;
-  if (state.auth.isAdmin) {
-    navMod.classList.remove("hidden");
-    pendingPill.textContent = String(pendingCount);
-    pendingPill.classList.toggle("hidden", pendingCount === 0);
-  } else {
-    navMod.classList.add("hidden");
-    if (state.view === "moderation") showView("leaderboard");
-  }
-
-  if (!state.auth.user) {
-    slot.innerHTML = `
+  let html = "";
+  if (supabase && !state.auth.user) {
+    html = `
       <button type="button" class="btn btn-xs btn-github" id="btn-github-login" aria-label="${esc(t("btnLoginGithub"))}" title="${esc(t("btnLoginGithub"))}">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
           <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
@@ -1010,30 +921,48 @@ function renderAuthUI() {
         <span>${t("btnLoginGithub")}</span>
       </button>
     `;
-    document.getElementById("btn-github-login")?.addEventListener("click", async () => {
-      try {
-        await signInWithGitHub();
-      } catch (err) {
-        showToast(err.message || "GitHub login failed");
-      }
-    });
-    return;
+  } else if (supabase) {
+    // Everything that needs an account sits in this menu, so the bar looks the same signed in or out.
+    const prof = state.auth.profile || {};
+    const uname = prof.github_username || prof.full_name || "GitHub User";
+    const pending = state.auth.isAdmin ? state.allSubmissions.filter(s => s.status === "pending").length : 0;
+    const label = `${isZh ? "账号菜单" : "Account menu"}: @${uname}${pending ? (isZh ? `，${pending} 篇待审核` : `, ${pending} pending review`) : ""}`;
+    const link = (view, text, extra = "") => `<button type="button" class="account-item${state.view === view ? " active" : ""}" data-account-view="${view}"${state.view === view ? ' aria-current="page"' : ""}><span>${text}</span>${extra}</button>`;
+    html = `
+      <button type="button" class="account-btn${["mine", "moderation"].includes(state.view) ? " active" : ""}" id="account-btn" aria-expanded="false" aria-controls="account-menu" aria-label="${esc(label)}" title="@${esc(uname)}">
+        ${prof.avatar_url ? `<img class="auth-avatar" src="${esc(prof.avatar_url)}" alt="" />` : `<span class="auth-avatar auth-initial">${esc(uname.slice(0, 1).toUpperCase())}</span>`}
+        ${pending ? `<span class="account-dot"></span>` : ""}
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+      </button>
+      <div class="account-menu hidden" id="account-menu">
+        <div class="account-head"><span>@${esc(uname)}</span>${state.auth.isAdmin ? `<span class="pill">${isZh ? "管理员" : "Admin"}</span>` : ""}</div>
+        ${link("mine", t("navMine"))}
+        ${state.auth.isAdmin ? link("moderation", t("navModeration"), pending ? `<span class="pending-count-pill">${pending}</span>` : "") : ""}
+        <hr />
+        <button type="button" class="account-item" id="btn-github-switch">${t("btnSwitchAccount")}</button>
+        <button type="button" class="account-item" id="btn-github-logout">${t("btnLogout")}</button>
+      </div>
+    `;
   }
+  if (slot._html === html) return;   // unchanged: keep an open menu open
+  slot._html = html;
+  slot.innerHTML = html;
 
-  const prof = state.auth.profile || {};
-  const uname = prof.github_username || prof.full_name || "GitHub User";
-  const avatar = prof.avatar_url
-    ? `<img class="auth-avatar" src="${esc(prof.avatar_url)}" alt="${esc(uname)}" />`
-    : "";
-  slot.innerHTML = `
-    <div class="auth-user-pill">
-      ${avatar}
-      <span class="auth-name">@${esc(uname)}</span>
-      ${state.auth.isAdmin ? `<span class="pill auth-role">${isZh ? "管理员" : "Admin"}</span>` : ""}
-      <button type="button" class="btn-link" id="btn-github-switch" title="${isZh ? "切换到其他 GitHub 账号" : "Switch GitHub account"}" style="font-size:12px;padding:0 4px;">${t("btnSwitchAccount")}</button>
-      <button type="button" class="btn-link" id="btn-github-logout" style="font-size:12px;padding:0 4px;">${t("btnLogout")}</button>
-    </div>
-  `;
+  document.getElementById("btn-github-login")?.addEventListener("click", async () => {
+    try {
+      await signInWithGitHub();
+    } catch (err) {
+      showToast(err.message || "GitHub login failed");
+    }
+  });
+  document.getElementById("account-btn")?.addEventListener("click", e => setAccountMenu(e.currentTarget.getAttribute("aria-expanded") !== "true"));
+  slot.querySelectorAll("[data-account-view]").forEach(b => b.addEventListener("click", () => {
+    setAccountMenu(false);
+    showView(b.dataset.accountView);
+    renderAll();
+    window.scrollTo(0, 0);
+    document.getElementById("account-btn")?.focus();
+  }));
   document.getElementById("btn-github-switch")?.addEventListener("click", async () => {
     try {
       await signOut();
@@ -1751,18 +1680,13 @@ function bindEvents() {
   // Navigation tabs
   document.querySelectorAll(".nav-tab").forEach(btn => {
     btn.addEventListener("click", () => {
-      state.view = btn.getAttribute("data-view");
-      document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b === btn));
-      document.querySelectorAll(".view-section").forEach(sec => sec.classList.toggle("active", sec.id === `view-${state.view}`));
-      btn.scrollIntoView({ block: "nearest", inline: "nearest" }); // phones: the tab strip scrolls sideways
+      showView(btn.getAttribute("data-view"));
       renderAll();
     });
   });
 
   document.getElementById("brand-home").addEventListener("click", () => {
-    state.view = "leaderboard";
-    document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.getAttribute("data-view") === "leaderboard"));
-    document.querySelectorAll(".view-section").forEach(sec => sec.classList.toggle("active", sec.id === "view-leaderboard"));
+    showView("leaderboard");
     renderAll();
   });
 
@@ -1935,10 +1859,8 @@ function bindEvents() {
     const jumpCat = e.target.closest("[data-jump-cat]");
     if (jumpCat) {
       state.filters.category = jumpCat.getAttribute("data-jump-cat");
-      state.view = "leaderboard";
       state.page = 1;
-      document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.getAttribute("data-view") === "leaderboard"));
-      document.querySelectorAll(".view-section").forEach(sec => sec.classList.toggle("active", sec.id === "view-leaderboard"));
+      showView("leaderboard");
       renderAll();
     }
   });
@@ -2168,9 +2090,15 @@ function bindEvents() {
     showToast(isZh ? `已成功添加「${createdItem.name}」并展示于“${catLabel(createdItem.category)}”方向！` : `Submitted "${createdItem.name}" to ${catLabel(createdItem.category)}!`);
   });
 
-  // Escape key closes drawer/modals
+  // The account menu closes on a click or a focus move outside it
+  const outside = e => { if (!e.target.closest?.("#auth-slot")) setAccountMenu(false); };
+  document.addEventListener("click", outside);
+  document.addEventListener("focusin", outside);
+
+  // Escape key closes the account menu, drawer and modals
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (document.getElementById("account-btn")?.getAttribute("aria-expanded") === "true") return setAccountMenu(false, true);
       closeDrawer();
       closeCompareModal();
       closeSubmitModal();

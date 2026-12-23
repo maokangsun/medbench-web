@@ -76,7 +76,7 @@ function missingList() {
 function render() {
   document.documentElement.lang = ui.lang === "zh" ? "zh-CN" : "en";
   document.documentElement.setAttribute("data-theme", ui.theme);
-  document.getElementById("btn-lang").textContent = ui.lang === "zh" ? "EN" : "中";
+  document.getElementById("btn-lang").textContent = ui.lang === "zh" ? "EN" : "CN";
   const back = document.getElementById("link-back");
   back.textContent = T("← 返回", "← Back");
   back.href = homeUrl();

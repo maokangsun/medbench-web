@@ -67,7 +67,7 @@
    ```bash
    python3 web/server.py --port 8765
    ```
-   打开 `http://127.0.0.1:8765`，此时页面顶部会显示 `Cloud Persistence (Supabase)` 与 **GitHub 登录** 按钮；用你的管理员 GitHub 账号登录后，顶部导航栏会自动出现 **`控制台`** 标签！
+   打开 `http://127.0.0.1:8765`，此时页面顶部会显示 `Cloud Persistence (Supabase)` 与 **GitHub 登录** 按钮；用你的管理员 GitHub 账号登录后，右上角头像菜单里会出现 **`控制台`**！
 
 ---
 

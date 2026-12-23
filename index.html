@@ -32,16 +32,11 @@
         <button class="nav-tab active" data-view="leaderboard" data-i18n="navLeaderboard">Leaderboard &amp; Picks</button>
         <button class="nav-tab" data-view="analytics" data-i18n="navAnalytics">Landscape Analytics</button>
         <button class="nav-tab" data-view="methodology" data-i18n="navMethodology">Audit Rubric</button>
-        <button class="nav-tab hidden" id="nav-mine" data-view="mine" data-i18n="navMine">My Contributions</button>
-        <button class="nav-tab hidden" id="nav-moderation" data-view="moderation">
-          <span data-i18n="navModeration">Admin Console</span>
-          <span class="pending-count-pill hidden" id="pending-count-pill">0</span>
-        </button>
       </nav>
 
       <div class="topbar-actions">
         <div class="auth-slot" id="auth-slot"></div>
-        <button class="icon-btn" id="btn-lang" title="Switch Language / 切换语言" aria-label="Switch language / 切换语言">中</button>
+        <button class="icon-btn" id="btn-lang" title="Switch Language / 切换语言" aria-label="Switch language / 切换语言">CN</button>
         <button class="icon-btn" id="btn-theme" title="Toggle dark mode" data-zh-title="切换深浅主题" aria-label="Toggle theme">
           <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
@@ -232,13 +227,13 @@
                 <th class="col-actions" rowspan="2" data-i18n="thActions">Actions</th>
               </tr>
               <tr class="th-metric-row">
-                <th class="col-cit sortable num" data-sort="citations">
+                <th class="col-cit sortable" data-sort="citations">
                   <span data-i18n="thCitations">Citations</span><span class="sort-arrow"></span>
                   <div class="th-sub" data-zh="总数 · 每月">total · per month</div>
                 </th>
                 <th class="col-llm sortable" data-sort="llm">
                   <span data-i18n="thLLM">LLM Audit</span><span class="sort-arrow"></span>
-                  <div class="th-sub" data-zh="可用 · 可信 · 可解释">usability · trustworthiness · interpretability</div>
+                  <div class="th-sub" data-zh="16 条标准">16 criteria</div>
                 </th>
                 <th class="col-human sortable" data-sort="human">
                   <span data-i18n="thHuman">Human Score</span><span class="sort-arrow"></span>
@@ -343,31 +338,10 @@
     <!-- ==================== VIEW 3: AUDIT RUBRIC (scored criteria) ==================== -->
     <section id="view-methodology" class="view-section">
       <div class="page-banner">
-        <h2 class="section-title" data-i18n="methodTitle">Medical AI Benchmark Audit · Scoring Criteria</h2>
-        <p class="section-subtitle" data-i18n="methodSub">Based on the pilot scoring form (2026-12-10): 16 criteria (C1–C16) in three groups (Usability, Trustworthiness, Interpretability), each scored 0/1/2 to judge benchmark quality. The rules will be frozen after human pilot annotation.</p>
+        <h2 class="section-title" data-i18n="methodTitle">How a Benchmark Is Scored</h2>
+        <p class="section-subtitle" data-i18n="methodSub">16 questions, answered from the paper alone.</p>
       </div>
-
-      <div class="method-principles">
-        <div class="principle-card">
-          <div class="principle-num">01</div>
-          <h4 data-i18n="p1Title">The Paper Only, the Test Set Only</h4>
-          <p data-i18n="p1Desc">Only the paper and its supplementary material are used: no code repositories are opened, no data downloaded, no benchmark run. Data source, reference standard, split and composition are judged on the test set. LLM audits also attach verbatim quotes.</p>
-        </div>
-        <div class="principle-card">
-          <div class="principle-num">02</div>
-          <h4 data-i18n="p2Title">Vague Evidence Scores Low</h4>
-          <p data-i18n="p2Desc">When evidence is vague or only implied, the lower level that can be confirmed applies; anything the paper does not report counts as absent. For scores below 2, an evidence status tells “not reported” apart from “reported, but not enough”.</p>
-        </div>
-        <div class="principle-card">
-          <div class="principle-num">03</div>
-          <h4 data-i18n="p3Title">Every Criterion Applies; Evidence Counts Once</h4>
-          <p data-i18n="p3Desc">All 16 criteria apply to every paper; there is no N/A. The same evidence is in principle counted once, but it counts twice where two criteria ask different questions: annotation by medical professionals counts under C6 and C8, and inter-annotator agreement under C7 and C16.</p>
-        </div>
-      </div>
-
-      <div class="rubric-grid" id="rubric-grid">
-        <!-- populated by JS -->
-      </div>
+      <div id="rubric-page"><!-- populated by js/rubric-page.js --></div>
     </section>
 
     <!-- ==================== MY CONTRIBUTIONS (signed-in users) ==================== -->
