@@ -37,6 +37,7 @@ import gzip
 import html
 import json
 import math
+import html
 import os
 import re
 import unicodedata
@@ -57,6 +58,53 @@ MANUAL_CITATIONS = os.path.join(OUT_DIR, "citations_manual.csv")
 DISPLAY_NAMES = os.path.join(OUT_DIR, "display_names.csv")
 
 GENERIC_HEADS = ("a ", "an ", "the ", "this ", "our ", "new ", "novel ", "dataset", "benchmark", "corpus", "large ", "first ")
+
+
+# ---------- Text taken from the sources: HTML entities, LaTeX accents and mixed author formats ----------
+_ACCENTS = {'"': "\u0308", "'": "\u0301", "`": "\u0300", "^": "\u0302", "~": "\u0303", "=": "\u0304", ".": "\u0307",
+            "c": "\u0327", "v": "\u030c", "u": "\u0306", "H": "\u030b", "k": "\u0328", "r": "\u030a"}
+_LETTERS = {"ss": "ß", "o": "ø", "O": "Ø", "l": "ł", "L": "Ł", "ae": "æ", "AE": "Æ", "aa": "å", "AA": "Å", "i": "i", "j": "j"}
+_SUPER = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def clean_text(s):
+    """Readable text: entities decoded, LaTeX accents and simple math turned into characters."""
+    s = html.unescape(html.unescape(s or ""))
+    s = re.sub(r"\s+", " ", s).strip()
+    s = s.replace("\\Delta", "Δ")
+    s = re.sub(r"\$([^$]{1,12})\$", lambda m: re.sub(r"\^\{?(\d+)\}?", lambda n: n.group(1).translate(_SUPER), m.group(1)), s)
+    if "\\" in s:
+        s = re.sub(r"\\(ss|ae|AE|aa|AA|[oOlLij])(?![A-Za-z])(?:\{\})?(?:\s(?!and\b)(?=[a-z]))?", lambda m: _LETTERS[m.group(1)], s)
+        accent = lambda m: unicodedata.normalize("NFC", m.group(2) + _ACCENTS[m.group(1)])
+        s = re.sub(r"""\\(["'`^~=.])\s*\{?([A-Za-z])\}?""", accent, s)
+        s = re.sub(r"\\([cvuHkr])(?:\{([A-Za-z])\}|\s+([A-Za-z]))",
+                   lambda m: unicodedata.normalize("NFC", (m.group(2) or m.group(3)) + _ACCENTS[m.group(1)]), s)
+        # Braces lost at the source: "Fran\\ccois", "\\Lukasz", "Q\\&A"
+        s = re.sub(r"\\(DJ|ss|[lL])", lambda m: {"DJ": "Đ", **_LETTERS}[m.group(1)], s)
+        s = re.sub(r"\\([cv])([A-Za-z])", accent, s)
+        s = re.sub(r"\\([&#%_$])", r"\1", s)
+    return re.sub(r"[{}]", "", s)
+
+
+def clean_title(s):
+    return re.sub(r"(?<!\.)\.$", "", clean_text(s))
+
+
+def clean_authors(s):
+    """'First Last, First Last' whatever the source used ('Last, First and ...', 'Last, F.; ...', 'A and B')."""
+    s = clean_text(s)
+    if not s:
+        return ""
+    # Affiliations: "Name (1,2)", "Name (Some University, USA)" and the numbered list after the names
+    s = re.sub(r"\s*\(\s*\(1\).*$", "", s)
+    s = re.sub(r"\s*\((?=[^()]*(?:\d|,|Universit|Colleg|Hospital|Institut|Centre|Center|School))[^()]*(?:\([^()]*\)[^()]*)*\)", "", s)
+    people = [p.strip() for p in (s.split(";") if ";" in s else re.split(r"\s+and\s+", s)) if p.strip()]
+    if len(people) == 1 and re.fullmatch(r"[^\s,]+, [^\s,]+", s):   # one author, "Last, First"
+        people = [" ".join(reversed(s.split(", ")))]
+    elif len(people) > 1 and sum(p.count(",") == 1 for p in people) * 2 > len(people):
+        # "Last, First" or "Last, Jr., First"
+        people = [" ".join([q[-1], *q[:-1]]) for q in ([x.strip() for x in p.split(",")] for p in people)]
+    return ", ".join(people)
 
 
 def short_head(text, max_len=40, max_words=6):
@@ -287,18 +335,18 @@ def main():
         catalog.append({
             "id": bib,
             "bibkey": bib,
-            "name": name,
+            "name": clean_text(name),
             "unnamed": unnamed,
-            "resource_name": name if name != title else "",
+            "resource_name": name if clean_title(name) != clean_title(title) else "",
             "resource_desc": (desc[0].get("resource") or "").strip() if desc else "",
-            "title": title,
-            "authors": (r.get("authors") or "").strip(),
+            "title": clean_title(title),
+            "authors": clean_authors(r.get("authors")),
             "year": int(year) if year.isdigit() else None,
             "first_posted": (r.get("first_public") or "").strip(),
             "date_uncertain": (r.get("date_uncertain") or "").strip() == "yes",
             "half": (r.get("half") or "").strip(),
-            "venue": (r.get("venue_short") or r.get("venue") or "").strip(),
-            "venue_full": (r.get("venue") or "").strip(),
+            "venue": clean_text(r.get("venue_short") or r.get("venue")),
+            "venue_full": clean_text(r.get("venue")),
             "venue_type": (r.get("venue_type") or "").strip(),
             "doi": (r.get("doi") or "").strip(),
             "arxiv": (r.get("arxiv") or "").strip(),
@@ -341,7 +389,6 @@ def main():
         "source_list": "search_filter/final_list/audit_master.csv",
         "window_end": WINDOW_END,
         "total_papers": len(catalog),
-        "distinct_benchmarks": len({x["id"] for x in catalog}),
         "audit_schema": SCHEMA,
         "audited_count": sum(1 for x in catalog if x["audit_status"] == "audited"),
         "citations_snapshot": CITATIONS_SNAPSHOT,

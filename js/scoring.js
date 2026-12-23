@@ -82,9 +82,8 @@ export function buildRecommendationReasons(item, humanStats, lang = "zh") {
       reasons.push({ text: `${lang === "zh" ? zh : en} ${id}=2`, positive: true });
     }
   }
-  if (item.citations >= 300 && reasons.length < 4) {
-    reasons.push({ text: lang === "zh" ? `高引里程碑 (${item.citations})` : `High-Cited (${item.citations})`, positive: false });
-  } else if (item.cpm >= 8 && reasons.length < 4) {
+  // The card already shows the citation count, so only a fast-growing paper with a modest count gets a note
+  if (item.citations < 300 && item.cpm >= 8 && reasons.length < 4) {
     reasons.push({ text: lang === "zh" ? `引用飙升 (${item.cpm}/月)` : `Fast Rising (${item.cpm}/mo)`, positive: false });
   }
   if (humanStats.score !== null && humanStats.score >= 80 && reasons.length < 4) {

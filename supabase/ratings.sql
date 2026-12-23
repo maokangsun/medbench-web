@@ -74,6 +74,12 @@ begin
   if v_answers is null or jsonb_typeof(v_answers) <> 'object' or length(v_answers::text) > 20000 then
     raise exception 'The form answers are missing or malformed';
   end if;
+  -- A submitted paper must exist; before approval only its submitter and admins may rate it.
+  if starts_with(trim(p ->> 'bibkey'), 'community_') and not exists (
+    select 1 from public.submissions s where s.bibkey = trim(p ->> 'bibkey')
+       and (s.status = 'approved' or (s.status = 'pending' and (s.user_id = v_uid or public.is_admin())))) then
+    raise exception 'This paper is not on the site, so it cannot be rated';
+  end if;
 
   for k in 1..16 loop
     v_score := v_answers -> ('C' || k) ->> 'score';
@@ -120,7 +126,8 @@ $$;
 
 -- ----------------------------------------------------------------------------
 -- Public list: no GitHub username and no user id. One JSON value, so the API's
--- 1,000-row limit does not cut it short. A hidden rating is returned only to its author.
+-- 1,000-row limit does not cut it short. A hidden rating is returned only to its author,
+-- and so is a rating of a submitted paper that is not public (pending, rejected or deleted).
 -- ----------------------------------------------------------------------------
 create or replace function public.list_ratings()
 returns jsonb
@@ -139,7 +146,9 @@ as $$
     'created_at', r.created_at, 'updated_at', r.updated_at
   ) order by r.updated_at desc), '[]'::jsonb)
   from public.ratings r
-  where not r.hidden or r.user_id = auth.uid();
+  where r.user_id = auth.uid()
+     or (not r.hidden and (not starts_with(r.bibkey, 'community_') or exists (
+           select 1 from public.submissions s where s.bibkey = r.bibkey and s.status = 'approved')));
 $$;
 
 -- The caller's own full form for one benchmark, or null.

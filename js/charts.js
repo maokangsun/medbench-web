@@ -22,7 +22,9 @@ function esc(s) {
 export function renderYearlyTrendSVG(byYear) {
   const years = Object.keys(byYear).sort();
   const vals = years.map(y => byYear[y] || 0);
-  const maxVal = Math.max(...vals, 10);
+  const rawStep = Math.max(...vals, 10) / 4;   // axis step: the next 1, 2, 2.5 or 5 × 10ⁿ
+  const mag = 10 ** Math.floor(Math.log10(rawStep));
+  const maxVal = 4 * mag * [1, 2, 2.5, 5, 10].find(k => k * mag >= rawStep);
   const W = 520, H = 220;
   const padL = 44, padR = 20, padT = 26, padB = 34;
   const plotW = W - padL - padR;
@@ -58,7 +60,7 @@ export function renderYearlyTrendSVG(byYear) {
 }
 
 /**
- * 9 Medical Directions Horizontal Bar Chart (clickable)
+ * Horizontal bar chart of the main directions (clickable)
  */
 export function renderCategoryBarsHTML(byCategory, lang = "zh") {
   const dirs = DIRECTIONS.filter(d => d.key !== "ALL").map(d => ({

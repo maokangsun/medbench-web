@@ -141,8 +141,55 @@ grant execute on function public.get_my_profile() to authenticated;
 -- 4. Human ratings live in ratings.sql. Run that file after this one.
 
 -- ----------------------------------------------------------------------------
--- 5. Benchmark Submissions Table (Strict Pre-Moderation State Machine)
---    status: 'pending' -> 'approved' | 'rejected'
+-- 4b. Site settings: one row, switched by an admin in the console.
+--     review_required = false (annotation stage): a new paper is public at once.
+--     review_required = true: it waits in the queue until an admin approves it.
+-- ----------------------------------------------------------------------------
+create table if not exists public.site_settings (
+  id boolean primary key default true check (id),
+  review_required boolean not null default false,
+  updated_by text not null default '',
+  updated_at timestamptz
+);
+insert into public.site_settings (id) values (true) on conflict (id) do nothing;
+alter table public.site_settings enable row level security;
+revoke all on public.site_settings from public, anon, authenticated;   -- only through the functions below
+
+create or replace function public.site_config()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object('review_required', review_required) from public.site_settings;
+$$;
+
+create or replace function public.admin_set_review_required(p_on boolean)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Admin only';
+  end if;
+  update public.site_settings
+     set review_required = p_on, updated_at = now(),
+         updated_by = coalesce((select github_username from public.profiles where id = auth.uid()), '')
+   where id;
+end;
+$$;
+
+revoke all on function public.site_config(), public.admin_set_review_required(boolean) from public, anon, authenticated;
+grant execute on function public.site_config() to anon, authenticated;
+grant execute on function public.admin_set_review_required(boolean) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 5. Benchmark Submissions Table
+--    status: 'pending' -> 'approved' | 'rejected'. With review switched off a new paper
+--    starts as 'approved'; reviewed_at stays empty, so it can be told from a reviewed one.
 -- ----------------------------------------------------------------------------
 create table if not exists public.submissions (
   id uuid primary key default gen_random_uuid(),
@@ -188,13 +235,21 @@ set search_path = ''
 as $$
 declare
   v_gh text;
+  v_verified boolean;
   v_pending_cnt int;
   v_daily_cnt int;
   -- Per user, admins are not limited. Raised from 5 to 200 on 2026-12-22 for the annotation stage;
   -- to lower it, change this number and run this file again.
   c_limit constant int := 200;
 begin
-  select github_username into v_gh from public.profiles where id = auth.uid();
+  select github_username, is_github_verified into v_gh, v_verified from public.profiles where id = auth.uid();
+  if v_verified is not true then
+    raise exception 'A verified GitHub account is required';
+  end if;
+  -- The prefix keeps submissions apart from the screened list, whose keys never start with it.
+  if not starts_with(new.bibkey, 'community_') then
+    raise exception 'The key of a submitted paper must start with community_';
+  end if;
 
   -- Anti-spam rate limit: pending items, and submissions per 24 hours
   if not public.is_admin() then
@@ -216,7 +271,7 @@ begin
   new.user_id := auth.uid();
   new.submitter_github := coalesce(v_gh, '');
   new.created_at := now();
-  new.status := 'pending';
+  new.status := case when (select review_required from public.site_settings) then 'pending' else 'approved' end;
   -- Audit scores come only from the project's own LLM audit, never from a client.
   new.llm_score := null;
   new.domain_scores := null;
@@ -245,7 +300,10 @@ as $$
 declare
   v_admin_gh text;
 begin
-  if new.status is distinct from old.status then
+  if new.status is distinct from old.status and new.status = 'pending' then
+    new.reviewed_by := null;   -- sent back to the queue: not reviewed any more
+    new.reviewed_at := null;
+  elsif new.status is distinct from old.status then
     select github_username into v_admin_gh from public.profiles where id = auth.uid();
     new.reviewed_by := coalesce(nullif(v_admin_gh, ''), 'admin');
     new.reviewed_at := now();
@@ -266,13 +324,15 @@ create policy "Public sees approved; user sees own; admin sees all"
   on public.submissions for select
   using (status = 'approved' or auth.uid() = user_id or public.is_admin());
 
+-- The status is set by the insert trigger, which runs before this check; the client's value is ignored.
 drop policy if exists "Authenticated users can submit pending benchmark" on public.submissions;
-create policy "Authenticated users can submit pending benchmark"
+drop policy if exists "Authenticated users can submit a benchmark" on public.submissions;
+create policy "Authenticated users can submit a benchmark"
   on public.submissions for insert
   to authenticated
   with check (
     auth.uid() = user_id
-    and status = 'pending'
+    and status in ('pending', 'approved')
     and reviewed_by is null
     and reviewed_at is null
   );
@@ -284,11 +344,8 @@ create policy "Only verified GitHub admin can approve or reject"
   using (public.is_admin())
   with check (public.is_admin());
 
+-- Deleting, and editing by the submitter, go through delete_submission() and update_submission() below.
 drop policy if exists "Admin or submitter of pending item can delete" on public.submissions;
-create policy "Admin or submitter of pending item can delete"
-  on public.submissions for delete
-  to authenticated
-  using (public.is_admin() or (auth.uid() = user_id and status = 'pending'));
 
 -- Only http(s) repository links; also clears values written by older versions.
 update public.submissions
@@ -319,26 +376,107 @@ revoke all on public.submissions from anon, authenticated;
 grant select (id, bibkey, name, title, category, venue, year, doi, repo_url, role, task, citations,
   modalities, data_access, submitted_by, doi_verified, doi_meta, status, reviewed_at, created_at)
   on public.submissions to anon, authenticated;
-grant insert, update, delete on public.submissions to authenticated;
+grant insert, update on public.submissions to authenticated;
 
 -- The hidden columns: an admin gets them for every row, a submitter only for their own rows and
 -- without the reviewer's name. One JSON value, so the API's 1,000-row limit does not cut it short.
+-- n_ratings and others_rated count hidden ratings too: the site needs them to offer Edit and Delete.
 create or replace function public.submission_private()
 returns jsonb
-language sql
+language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(jsonb_agg(jsonb_build_object(
-    'id', s.id, 'is_mine', s.user_id = auth.uid(), 'submitter_github', s.submitter_github,
-    'reviewed_by', case when a.ok then s.reviewed_by end, 'review_note', s.review_note
-  )), '[]'::jsonb)
-  from public.submissions s, (select public.is_admin() as ok) a
-  where a.ok or s.user_id = auth.uid();
+declare
+  v_admin boolean := public.is_admin();
+begin
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'id', s.id, 'is_mine', s.user_id = auth.uid(), 'submitter_github', s.submitter_github,
+      'reviewed_by', case when v_admin then s.reviewed_by end, 'review_note', s.review_note,
+      'n_ratings', coalesce(n.total, 0), 'others_rated', coalesce(n.others, 0) > 0
+    )), '[]'::jsonb)
+    from public.submissions s
+    left join lateral (
+      select count(*) as total, count(*) filter (where r.user_id <> s.user_id) as others
+      from public.ratings r where r.bibkey = s.bibkey
+    ) n on true
+    where v_admin or s.user_id = auth.uid()
+  );
+end;
 $$;
-revoke all on function public.submission_private() from public, anon, authenticated;
-grant execute on function public.submission_private() to authenticated;
+
+-- The row, locked for the change, if the caller may change it. A submitter may change their own paper
+-- until somebody else has rated it, so nobody's rating ends up on a different paper or disappears.
+-- Exception: a rejected paper can always be edited, because an admin sees it again before it is public.
+create or replace function public.own_submission(p_id uuid, p_edit boolean)
+returns public.submissions
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v public.submissions;
+begin
+  select * into v from public.submissions where id = p_id for update;
+  if not found or auth.uid() is null or not (v.user_id = auth.uid() or public.is_admin()) then
+    raise exception 'Paper not found, or not yours to change';
+  end if;
+  if not public.is_admin() and not (p_edit and v.status = 'rejected') and exists (
+    select 1 from public.ratings r where r.bibkey = v.bibkey and r.user_id <> auth.uid()) then
+    raise exception 'Someone else has rated this paper, so only an admin can change or delete it';
+  end if;
+  return v;
+end;
+$$;
+
+-- Edit the details of a paper. The key stays the same, so its ratings stay with it.
+-- A rejected paper goes back to the queue, whether review is on or off.
+create or replace function public.update_submission(p_id uuid, p jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v public.submissions := public.own_submission(p_id, true);
+begin
+  if not public.is_admin() and v.status = 'approved'
+     and (select review_required from public.site_settings) then
+    raise exception 'This paper is already public; while review is on, only an admin can edit it';
+  end if;
+  update public.submissions set
+    name = trim(p ->> 'name'), title = trim(p ->> 'title'), category = p ->> 'category',
+    venue = trim(p ->> 'venue'), year = (p ->> 'year')::int, doi = coalesce(p ->> 'doi', ''),
+    repo_url = coalesce(p ->> 'repo_url', ''), role = coalesce(p ->> 'role', role),
+    task = coalesce(p ->> 'task', ''), citations = coalesce((p ->> 'citations')::int, 0),
+    modalities = coalesce(p -> 'modalities', '[]'::jsonb), doi_meta = coalesce(p -> 'doi_meta', '{}'::jsonb),
+    submitted_by = left(coalesce(p ->> 'submitted_by', ''), 80),
+    status = case when v.status = 'rejected' and v.user_id = auth.uid() then 'pending' else v.status end
+   where id = p_id;
+end;
+$$;
+
+-- Deletes the paper together with its ratings.
+create or replace function public.delete_submission(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v public.submissions := public.own_submission(p_id, false);
+begin
+  delete from public.ratings where bibkey = v.bibkey;
+  delete from public.submissions where id = p_id;
+end;
+$$;
+
+revoke all on function public.submission_private(), public.own_submission(uuid, boolean),
+  public.update_submission(uuid, jsonb), public.delete_submission(uuid) from public, anon, authenticated;
+grant execute on function public.submission_private(), public.update_submission(uuid, jsonb),
+  public.delete_submission(uuid) to authenticated;
 
 -- The submissions SELECT policy calls is_admin(), so anon must be able to run it
 -- (it returns false for anyone who is not signed in as an admin).
@@ -370,3 +508,5 @@ on conflict (id) do update set
 insert into public.admin_allowlist (github_username, note)
 values ('maokangsun', 'Primary GitHub Admin')
 on conflict (github_username) do nothing;
+
+notify pgrst, 'reload schema';

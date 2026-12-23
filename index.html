@@ -24,14 +24,15 @@
             MedBench Atlas
             <span class="beta-chip">BETA</span>
           </div>
-          <div class="brand-sub" data-i18n="brandSub">Benchmark of Medical AI Benchmarks · 2022.12–2026.10</div>
+          <div class="brand-sub" data-i18n="brandSub">Benchmark of medical AI benchmarks</div>
         </div>
       </div>
 
-      <nav class="main-nav" aria-label="Primary Navigation">
-        <button class="nav-tab active" data-view="leaderboard" data-i18n="navLeaderboard">排行榜与推荐</button>
-        <button class="nav-tab" data-view="analytics" data-i18n="navAnalytics">全景洞察</button>
+      <nav class="main-nav" aria-label="Primary Navigation" data-zh-aria="主导航">
+        <button class="nav-tab active" data-view="leaderboard" data-i18n="navLeaderboard">Leaderboard &amp; Picks</button>
+        <button class="nav-tab" data-view="analytics" data-i18n="navAnalytics">Landscape Analytics</button>
         <button class="nav-tab" data-view="methodology" data-i18n="navMethodology">Audit Rubric</button>
+        <button class="nav-tab hidden" id="nav-mine" data-view="mine" data-i18n="navMine">My Contributions</button>
         <button class="nav-tab hidden" id="nav-moderation" data-view="moderation">
           <span data-i18n="navModeration">Admin Console</span>
           <span class="pending-count-pill hidden" id="pending-count-pill">0</span>
@@ -53,7 +54,7 @@
           <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2">
             <path d="M10 4v12M4 10h12" stroke-linecap="round"/>
           </svg>
-          <span class="btn-open-label" data-i18n="btnSubmit">添加 Benchmark</span>
+          <span class="btn-open-label" data-i18n="btnSubmit">Submit Benchmark</span>
         </button>
       </div>
     </div>
@@ -67,22 +68,17 @@
         <div class="hero-main">
           <span class="storage-pill hidden" id="storage-pill" role="status"></span>
           <h1 class="hero-title" data-i18n="heroTitle">Choose 2–3 Trustworthy Medical AI Benchmarks Out of 2,300+</h1>
-          <p class="hero-desc" data-i18n="heroDesc">
-            Covering top conferences, high-quality journals, and high-cited preprints (2022.12–2026.10). Combine Citation Impact, Audit Scores, and Community/Clinician Human Ratings.
-          </p>
+          <p class="hero-desc" data-i18n="heroDesc">Covering top conferences, high-quality journals, and high-cited preprints (2022.12–2026.10). Combine Citation Impact, Audit Scores (16 criteria in three groups, Usability, Trustworthiness and Interpretability, with verbatim paper quotes), and Community/Clinician Human Ratings.</p>
         </div>
         <div class="kpi-grid" id="kpi-grid">
           <!-- populated by JS -->
         </div>
       </div>
 
-      <!-- Signed-in user's own pending/rejected submissions status strip -->
-      <div class="my-sub-banner hidden" id="my-sub-banner"></div>
-
-      <!-- Direction Tabs (9 Medical Directions) -->
+      <!-- Direction Tabs -->
       <div class="directions-wrap">
         <div class="section-header-inline">
-          <h2 class="mini-heading" data-i18n="directionsHeading">医学方向</h2>
+          <h2 class="mini-heading" data-i18n="directionsHeading">Medical Research Directions</h2>
         </div>
         <div class="direction-pills" id="direction-pills" role="tablist">
           <!-- populated by JS -->
@@ -90,18 +86,18 @@
       </div>
 
       <!-- Top Recommendations Spotlight for Current Direction -->
-      <section class="recommendations-section" aria-label="Top Recommendations">
+      <section class="recommendations-section" aria-label="Top Recommendations" data-zh-aria="精选推荐">
         <div class="rec-header">
           <div>
             <div class="rec-title-row">
-              <h2 class="section-title" id="rec-heading">全方向精选推荐</h2>
+              <h2 class="section-title" id="rec-heading"></h2>
             </div>
             <p class="section-subtitle" id="rec-subtitle"></p>
           </div>
           <div class="rec-header-actions">
-            <label class="inline-check">
+            <label class="inline-check hidden" id="rec-audited-wrap">
               <input type="checkbox" id="toggle-rec-audited-only" checked />
-              <span data-i18n="recAuditedOnly">优先展示已深度审计</span>
+              <span data-i18n="recAuditedOnly">Prioritize Deep-Audited</span>
             </label>
           </div>
         </div>
@@ -113,42 +109,43 @@
       <!-- Weight Studio (Transparent Customizable Total Score) -->
       <details class="weight-studio" id="weight-studio">
         <summary class="weight-studio-head">
-          <strong data-i18n="weightTitle">综合分权重</strong>
+          <strong data-i18n="weightTitle">Total score weights</strong>
           <span class="mono-formula" id="formula-preview"></span>
         </summary>
         <div class="weight-studio-body">
           <div class="preset-group" id="weight-presets">
-            <button class="preset-btn active" data-preset="balanced" data-i18n="presetBalanced">平衡默认 (45/35/20)</button>
-            <button class="preset-btn" data-preset="rigor" data-i18n="presetRigor">临床严谨优先 (65/25/10)</button>
-            <button class="preset-btn" data-preset="community" data-i18n="presetCommunity">社区口碑优先 (25/60/15)</button>
-            <button class="preset-btn" data-preset="impact" data-i18n="presetImpact">高引影响优先 (25/20/55)</button>
+            <button class="preset-btn active" data-preset="balanced" data-i18n="presetBalanced">Balanced (45/35/20)</button>
+            <button class="preset-btn" data-preset="rigor" data-i18n="presetRigor">Clinical Rigor (65/25/10)</button>
+            <button class="preset-btn" data-preset="community" data-i18n="presetCommunity">Community First (25/60/15)</button>
+            <button class="preset-btn" data-preset="impact" data-i18n="presetImpact">Citation Impact (25/20/55)</button>
           </div>
         <div class="weight-sliders">
           <div class="slider-item">
             <div class="slider-label">
               <span class="dot dot-teal"></span>
-              <span data-i18n="labelLLM">LLM 审计分</span>
+              <span data-i18n="labelLLM">LLM Audit Score</span>
               <strong class="mono" id="val-w-llm">45%</strong>
             </div>
-            <input type="range" id="slider-llm" aria-label="LLM weight" min="0" max="100" step="5" value="45" />
+            <input type="range" id="slider-llm" aria-label="LLM weight" data-zh-aria="LLM 审计分权重" min="0" max="100" step="5" value="45" />
           </div>
           <div class="slider-item">
             <div class="slider-label">
               <span class="dot dot-indigo"></span>
-              <span data-i18n="labelHuman">人工社区分</span>
+              <span data-i18n="labelHuman">Human Score</span>
               <strong class="mono" id="val-w-human">35%</strong>
             </div>
-            <input type="range" id="slider-human" aria-label="Human weight" min="0" max="100" step="5" value="35" />
+            <input type="range" id="slider-human" aria-label="Human weight" data-zh-aria="人工评分权重" min="0" max="100" step="5" value="35" />
           </div>
           <div class="slider-item">
             <div class="slider-label">
               <span class="dot dot-amber"></span>
-              <span data-i18n="labelCitation">引用影响力</span>
+              <span data-i18n="labelCitation">Citation Impact</span>
               <strong class="mono" id="val-w-cit">20%</strong>
             </div>
-            <input type="range" id="slider-cit" aria-label="Citation weight" min="0" max="100" step="5" value="20" />
+            <input type="range" id="slider-cit" aria-label="Citation weight" data-zh-aria="引用权重" min="0" max="100" step="5" value="20" />
           </div>
         </div>
+        <p class="small-muted weight-note" id="weight-note"></p>
         </div>
       </details>
 
@@ -159,32 +156,32 @@
             <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="9" cy="9" r="6"/><path d="m14 14 4 4" stroke-linecap="round"/>
             </svg>
-            <input type="text" id="search-input" aria-label="Search" data-zh-aria="搜索" placeholder="搜索 Benchmark 名称、论文标题、期刊/顶会、任务或 bibkey..." />
-            <button class="clear-search hidden" id="btn-clear-search" aria-label="Clear search">×</button>
+            <input type="text" id="search-input" aria-label="Search" data-zh-aria="搜索" placeholder="Search benchmark name, paper title, venue, task, modality, or bibkey..." />
+            <button class="clear-search hidden" id="btn-clear-search" aria-label="Clear search" data-zh-aria="清空搜索">×</button>
           </div>
 
-          <div class="sort-segmented" id="sort-pills" role="group" aria-label="Sort by">
-            <span class="sort-caption" data-i18n="sortBy">排序</span>
-            <button class="sort-pill active" data-sort="total" data-i18n="sortTotal">综合分 Total</button>
-            <button class="sort-pill" data-sort="llm" data-i18n="sortLLM">LLM 审计分</button>
-            <button class="sort-pill" data-sort="human" data-i18n="sortHuman">人工评分</button>
-            <button class="sort-pill" data-sort="citations" data-i18n="sortCitations">引用量</button>
-            <button class="sort-pill" data-sort="cpm" data-i18n="sortCpm">月均引用</button>
-            <button class="sort-pill" data-sort="year" data-i18n="sortYear">最新年份</button>
+          <div class="sort-segmented" id="sort-pills" role="group" aria-label="Sort by" data-zh-aria="排序方式">
+            <span class="sort-caption" data-i18n="sortBy">Sort</span>
+            <button class="sort-pill active" data-sort="total" data-i18n="sortTotal">Total Score</button>
+            <button class="sort-pill" data-sort="llm" data-i18n="sortLLM">LLM Audit</button>
+            <button class="sort-pill" data-sort="human" data-i18n="sortHuman">Human Score</button>
+            <button class="sort-pill" data-sort="citations" data-i18n="sortCitations">Citations</button>
+            <button class="sort-pill" data-sort="cpm" data-i18n="sortCpm">Cite / Mo</button>
+            <button class="sort-pill" data-sort="year" title="By the date the paper first became public" data-zh-title="按论文首次公开的日期排序" data-i18n="sortYear">Newest</button>
           </div>
         </div>
 
         <div class="toolbar-row-filters">
-          <select id="filter-audit" class="filter-select" aria-label="Audit Status">
-            <option value="all" data-i18n="optAuditAll">全部审计状态</option>
+          <select id="filter-audit" class="filter-select" aria-label="Audit status" data-zh-aria="审计状态">
+            <option value="all" data-i18n="optAuditAll">All Audit Statuses</option>
             <option value="audited_any" data-i18n="optAuditDone">Audited</option>
-            <option value="eligible" data-i18n="optAuditEligible">Audited, no access or evaluation flag</option>
-            <option value="rated" data-i18n="optAuditRated">已有社区人工评分</option>
-            <option value="community" data-i18n="optAuditCommunity">社区新提交 Benchmark</option>
+            <option value="eligible" data-i18n="optAuditEligible">Audited, obtainable and evaluable</option>
+            <option value="rated" data-i18n="optAuditRated">Has Community Ratings</option>
+            <option value="unrated" data-i18n="optAuditUnrated">No human ratings yet</option>
           </select>
 
-          <select id="filter-tier" class="filter-select" aria-label="Evidence Tier">
-            <option value="all" data-i18n="optTierAll">全部发表层级</option>
+          <select id="filter-tier" class="filter-select" aria-label="Venue type" data-zh-aria="发表层级">
+            <option value="all" data-i18n="optTierAll">All Venue Types</option>
             <option value="in_frame" data-i18n="optTierPeer">Top venues &amp; journals</option>
             <option value="preprint_only" data-i18n="optTierPreprint">High-cited preprint</option>
             <option value="out_of_frame_published" data-i18n="optTierOther">Other venue (high-cited)</option>
@@ -202,8 +199,8 @@
             <option value="multiple" data-zh="多个影像领域">Multiple Domains</option>
           </select>
 
-          <select id="filter-year" class="filter-select" aria-label="Year">
-            <option value="all" data-i18n="optYearAll">全部年份 (2022–2026)</option>
+          <select id="filter-year" class="filter-select" aria-label="Year" data-zh-aria="年份">
+            <option value="all" data-i18n="optYearAll">All Years (2022–2026)</option>
             <option value="2026">2026</option>
             <option value="2025">2025</option>
             <option value="2024">2024</option>
@@ -211,7 +208,7 @@
             <option value="2022">2022</option>
           </select>
 
-          <button class="btn-link" id="btn-reset-filters" data-i18n="btnReset">重置筛选</button>
+          <button class="btn-link" id="btn-reset-filters" data-i18n="btnReset">Reset</button>
           <span class="result-counter mono" id="result-counter"></span>
           <div class="export-group" role="group" aria-label="Export the filtered list" data-zh-aria="导出筛选结果">
             <span class="export-label" data-zh="导出筛选结果">Export filtered</span>
@@ -227,28 +224,28 @@
           <table class="leaderboard-table" id="leaderboard-table">
             <thead>
               <tr class="th-group-row">
-                <th class="col-cmp" rowspan="2" title="Compare up to 3 benchmarks" data-i18n="thCompare">对比</th>
+                <th class="col-cmp" rowspan="2" title="Compare up to 3 benchmarks" data-zh-title="最多同时对比 3 个" data-i18n="thCompare">Cmp</th>
                 <th class="col-rank" rowspan="2">#</th>
-                <th class="col-name" rowspan="2" data-i18n="thBenchmark">Benchmark / 论文与来源</th>
+                <th class="col-name" rowspan="2" data-i18n="thBenchmark">Benchmark / Paper &amp; Venue</th>
                 <th class="th-group" colspan="1"><span data-zh="影响力">Impact</span></th>
                 <th class="th-group" colspan="3"><span data-zh="评分（0–100，越高越好）">Scores (0–100, higher is better)</span></th>
-                <th class="col-actions" rowspan="2" data-i18n="thActions">操作</th>
+                <th class="col-actions" rowspan="2" data-i18n="thActions">Actions</th>
               </tr>
               <tr class="th-metric-row">
                 <th class="col-cit sortable num" data-sort="citations">
-                  <span data-i18n="thCitations">Citation 引用</span><span class="sort-arrow"></span>
+                  <span data-i18n="thCitations">Citations</span><span class="sort-arrow"></span>
                   <div class="th-sub" data-zh="总数 · 每月">total · per month</div>
                 </th>
                 <th class="col-llm sortable" data-sort="llm">
-                  <span data-i18n="thLLM">LLM 审计分</span><span class="sort-arrow"></span>
+                  <span data-i18n="thLLM">LLM Audit</span><span class="sort-arrow"></span>
                   <div class="th-sub" data-zh="可用 · 可信 · 可解释">usability · trustworthiness · interpretability</div>
                 </th>
                 <th class="col-human sortable" data-sort="human">
-                  <span data-i18n="thHuman">人工评分 Human</span><span class="sort-arrow"></span>
+                  <span data-i18n="thHuman">Human Score</span><span class="sort-arrow"></span>
                   <div class="th-sub" data-zh="社区评分">community</div>
                 </th>
                 <th class="col-total sortable" data-sort="total">
-                  <span data-i18n="thTotal">综合分 Total</span><span class="sort-arrow"></span>
+                  <span data-i18n="thTotal">Total Score</span><span class="sort-arrow"></span>
                   <div class="th-sub" data-zh="加权合成">weighted</div>
                 </th>
               </tr>
@@ -261,7 +258,7 @@
         <p class="table-note" id="table-note"></p>
         <div class="table-footer">
           <div class="page-size-wrap">
-            <span data-i18n="rowsPerPage">每页显示</span>
+            <span data-i18n="rowsPerPage">Rows per page</span>
             <select id="page-size" class="filter-select compact">
               <option value="25" selected>25</option>
               <option value="50">50</option>
@@ -291,17 +288,18 @@
     <!-- ==================== VIEW 2: ANALYTICS & COVERAGE ==================== -->
     <section id="view-analytics" class="view-section">
       <div class="page-banner">
-        <h2 class="section-title" data-i18n="analyticsTitle">医学 AI 基准全景数据洞察 (2022.12–2026.10)</h2>
-        <p class="section-subtitle" data-i18n="analyticsSub">Computed live from every paper on the audit master list and the LLM audits completed so far.</p>
+        <h2 class="section-title" data-i18n="analyticsTitle">Medical AI Benchmark Landscape (2022.12–2026.10)</h2>
+        <p class="section-subtitle" data-i18n="analyticsSub">Based on every paper listed on this site.</p>
       </div>
 
       <div class="analytics-grid">
         <div class="chart-card">
           <div class="chart-head">
-            <h3 data-i18n="chartYearTitle">GPT-3.5 后医学 Benchmark 数量激增趋势</h3>
+            <h3 data-i18n="chartYearTitle">Post-GPT-3.5 Surge in Medical AI Benchmarks</h3>
             <span class="chart-tag mono" id="year-count-tag"></span>
           </div>
           <div class="chart-body" id="chart-yearly"></div>
+          <p class="small-muted" data-zh="按发表年份统计。2022 年只含 12 月，2026 年截至 10 月。">By publication year. 2022 covers December only; 2026 runs to October.</p>
         </div>
 
         <div class="chart-card">
@@ -312,22 +310,24 @@
           <div class="chart-body" id="chart-categories"></div>
         </div>
 
-        <div class="chart-card span-2">
+        <p class="small-muted audit-charts-note span-2 hidden" id="audit-charts-note"></p>
+
+        <div class="chart-card span-2" id="card-scatter">
           <div class="chart-head">
             <div>
-              <h3 data-i18n="chartScatterTitle">引用影响力 vs. LLM 审计严谨度四象限图</h3>
-              <p class="chart-sub" data-i18n="chartScatterSub"></p>
+              <h3 data-i18n="chartScatterTitle">Citation Impact vs. LLM Audit Rigor (Quadrant View)</h3>
+              <p class="chart-sub" data-i18n="chartScatterSub">Y-axis: audit total (0–100); X-axis: log citation impact. Navy = no flag, ochre = flagged (not obtainable, not evaluable, …). Click a point for the full audit.</p>
             </div>
             <span class="chart-tag mono" id="scatter-count-tag"></span>
           </div>
           <div class="chart-body" id="chart-scatter"></div>
         </div>
 
-        <div class="chart-card span-2">
+        <div class="chart-card span-2" id="card-dimensions">
           <div class="chart-head">
             <div>
               <h3 data-i18n="chartDimsTitle">Score Distribution per Criterion (audited papers)</h3>
-              <p class="chart-sub" data-i18n="chartDimsSub"></p>
+              <p class="chart-sub" data-i18n="chartDimsSub">Green = 2 · Amber = 1 · Red = 0; the right column is the share scoring 2. Hover to see how many papers lost points as “not reported”.</p>
             </div>
             <div class="legend-inline">
               <span><i class="swatch s2"></i>2</span>
@@ -344,24 +344,24 @@
     <section id="view-methodology" class="view-section">
       <div class="page-banner">
         <h2 class="section-title" data-i18n="methodTitle">Medical AI Benchmark Audit · Scoring Criteria</h2>
-        <p class="section-subtitle" data-i18n="methodSub">Based on the pilot scoring form (2026-12-10).</p>
+        <p class="section-subtitle" data-i18n="methodSub">Based on the pilot scoring form (2026-12-10): 16 criteria (C1–C16) in three groups (Usability, Trustworthiness, Interpretability), each scored 0/1/2 to judge benchmark quality. The rules will be frozen after human pilot annotation.</p>
       </div>
 
       <div class="method-principles">
         <div class="principle-card">
           <div class="principle-num">01</div>
           <h4 data-i18n="p1Title">The Paper Only, the Test Set Only</h4>
-          <p data-i18n="p1Desc"></p>
+          <p data-i18n="p1Desc">Only the paper and its supplementary material are used: no code repositories are opened, no data downloaded, no benchmark run. Data source, reference standard, split and composition are judged on the test set. LLM audits also attach verbatim quotes.</p>
         </div>
         <div class="principle-card">
           <div class="principle-num">02</div>
           <h4 data-i18n="p2Title">Vague Evidence Scores Low</h4>
-          <p data-i18n="p2Desc"></p>
+          <p data-i18n="p2Desc">When evidence is vague or only implied, the lower level that can be confirmed applies; anything the paper does not report counts as absent. For scores below 2, an evidence status tells “not reported” apart from “reported, but not enough”.</p>
         </div>
         <div class="principle-card">
           <div class="principle-num">03</div>
           <h4 data-i18n="p3Title">Every Criterion Applies; Evidence Counts Once</h4>
-          <p data-i18n="p3Desc"></p>
+          <p data-i18n="p3Desc">All 16 criteria apply to every paper; there is no N/A. The same evidence is in principle counted once, but it counts twice where two criteria ask different questions: annotation by medical professionals counts under C6 and C8, and inter-annotator agreement under C7 and C16.</p>
         </div>
       </div>
 
@@ -370,11 +370,20 @@
       </div>
     </section>
 
+    <!-- ==================== MY CONTRIBUTIONS (signed-in users) ==================== -->
+    <section id="view-mine" class="view-section">
+      <div class="page-banner">
+        <h2 class="section-title" data-i18n="mineTitle">My Contributions</h2>
+        <p class="section-subtitle" data-i18n="mineSub">The papers you have added and rated. View, edit or delete them here.</p>
+      </div>
+      <div id="mine-content"><!-- populated by js/mine.js --></div>
+    </section>
+
     <!-- ==================== VIEW 4: ADMIN CONSOLE ==================== -->
     <section id="view-moderation" class="view-section">
       <div class="page-banner">
         <h2 class="section-title" data-i18n="modTitle">Admin Console</h2>
-        <p class="section-subtitle" data-i18n="modSub">Visible to admins only.</p>
+        <p class="section-subtitle" data-i18n="modSub">Visible to admins only. Raters’ GitHub usernames appear only here; public pages show the name each rater typed.</p>
       </div>
       <div id="moderation-content">
         <!-- populated by JS -->
@@ -387,9 +396,9 @@
     <div class="compare-dock-inner">
       <div class="compare-dock-items" id="compare-dock-items"></div>
       <div class="compare-dock-actions">
-        <button class="btn-link" id="btn-clear-compare" data-i18n="clearCompare">清空</button>
+        <button class="btn-link" id="btn-clear-compare" data-i18n="clearCompare">Clear</button>
         <button class="btn btn-primary" id="btn-open-compare">
-          <span data-i18n="openCompare">开始对比</span><span>(<span id="compare-count">0</span>)</span>
+          <span data-i18n="openCompare">Compare</span><span>(<span id="compare-count">0</span>)</span>
         </button>
       </div>
     </div>
@@ -400,7 +409,7 @@
     <aside class="detail-drawer" id="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
       <div class="drawer-header">
         <div class="drawer-header-meta" id="drawer-badges"></div>
-        <button class="icon-btn close-btn" id="btn-close-drawer" aria-label="Close">×</button>
+        <button class="icon-btn close-btn" id="btn-close-drawer" aria-label="Close" data-zh-aria="关闭">×</button>
       </div>
       <div class="drawer-body" id="drawer-body">
         <!-- populated by JS -->
@@ -413,10 +422,10 @@
     <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="compare-modal-title">
       <div class="modal-header">
         <div>
-          <h2 id="compare-modal-title" data-i18n="compareTitle">多基准并排深度对比 (Side-by-Side)</h2>
-          <p class="modal-sub" data-i18n="compareSub">Compare the three audit groups, all 16 criteria, citations and community ratings.</p>
+          <h2 id="compare-modal-title" data-i18n="compareTitle">Side-by-Side Benchmark Comparison</h2>
+          <p class="modal-sub" data-i18n="compareSub">Compare the three audit groups, all 16 criteria, citations and community ratings to settle on 2–3 benchmarks</p>
         </div>
-        <button class="icon-btn close-btn" id="btn-close-compare" aria-label="Close">×</button>
+        <button class="icon-btn close-btn" id="btn-close-compare" aria-label="Close" data-zh-aria="关闭">×</button>
       </div>
       <div class="modal-body" id="compare-body">
         <!-- populated by JS -->
@@ -429,10 +438,10 @@
     <div class="modal modal-medium" role="dialog" aria-modal="true" aria-labelledby="submit-modal-title">
       <div class="modal-header">
         <div>
-          <h2 id="submit-modal-title" data-i18n="submitModalTitle">添加新的医学 Benchmark</h2>
-          <p class="modal-sub" data-i18n="submitModalSub">提交后立即展示于当前方向排行榜（带 Community Submitted 标识），并支持导出兼容本项目的审计 JSON。</p>
+          <h2 id="submit-modal-title" data-i18n="submitModalTitle">Submit a Medical AI Benchmark</h2>
+          <p class="modal-sub" id="submit-modal-sub" data-i18n="submitModalSub">Add a paper that is not in the list yet.</p>
         </div>
-        <button class="icon-btn close-btn" id="btn-close-submit" aria-label="Close">×</button>
+        <button class="icon-btn close-btn" id="btn-close-submit" aria-label="Close" data-zh-aria="关闭">×</button>
       </div>
       <form class="modal-body" id="submit-form">
         <div class="auth-gate-box hidden" id="submit-auth-gate"></div>
@@ -442,19 +451,19 @@
         <div>
           <div class="form-grid">
             <div class="form-field span-2">
-              <label for="sub-doi" data-i18n="fDoi">DOI 或 arXiv ID / 链接（建议先点核验自动填表与查重）</label>
+              <label for="sub-doi" data-i18n="fDoi">DOI or arXiv ID / URL (Verify &amp; Autofill recommended)</label>
               <div class="doi-verify-row">
                 <input id="sub-doi" name="doi" type="text" placeholder="e.g. 10.1038/s41746-026-03084-5 or 2503.10694" data-zh-placeholder="例如：10.1038/s41746-026-03084-5 或 2503.10694" />
-                <button type="button" class="btn btn-secondary" id="btn-verify-doi" data-i18n="btnVerifyDoi">核验并自动填充</button>
+                <button type="button" class="btn btn-secondary" id="btn-verify-doi" data-i18n="btnVerifyDoi">Verify &amp; Autofill</button>
               </div>
               <div class="verify-banner hidden" id="doi-verify-banner"></div>
             </div>
             <div class="form-field">
-              <label for="sub-name" data-i18n="fName">Benchmark 名称 *</label>
+              <label for="sub-name" data-i18n="fName">Benchmark Name *</label>
               <input id="sub-name" name="name" type="text" required placeholder="e.g. CardioReasoning-Bench" data-zh-placeholder="例如：CardioReasoning-Bench" />
             </div>
             <div class="form-field">
-              <label for="sub-category" data-i18n="fCategory">所属医学方向 *</label>
+              <label for="sub-category" data-i18n="fCategory">Medical Direction *</label>
               <select id="sub-category" name="category" required>
                 <option value="medical_imaging" data-zh="医学影像">Medical Imaging</option>
                 <option value="text_language" data-zh="医学文本与语言">Text &amp; Language</option>
@@ -466,23 +475,23 @@
               </select>
             </div>
             <div class="form-field span-2">
-              <label for="sub-title" data-i18n="fTitle">论文完整标题 *</label>
+              <label for="sub-title" data-i18n="fTitle">Full Paper Title *</label>
               <input id="sub-title" name="title" type="text" required placeholder="Paper title..." data-zh-placeholder="论文标题..." />
             </div>
             <div class="form-field">
-              <label for="sub-venue" data-i18n="fVenue">发表期刊 / 会议 / 预印本 *</label>
+              <label for="sub-venue" data-i18n="fVenue">Journal / Conference / Preprint *</label>
               <input id="sub-venue" name="venue" type="text" required placeholder="e.g. NeurIPS 2026 / Nature Medicine / arXiv" data-zh-placeholder="例如：NeurIPS 2026 / Nature Medicine / arXiv" />
             </div>
             <div class="form-field">
-              <label for="sub-year" data-i18n="fYear">发表年份</label>
+              <label for="sub-year" data-i18n="fYear">Publication Year</label>
               <input id="sub-year" name="year" type="number" min="2022" max="2028" value="2026" />
             </div>
             <div class="form-field">
-              <label for="sub-repo" data-i18n="fRepo">数据集 / 代码仓库链接</label>
+              <label for="sub-repo" data-i18n="fRepo">Dataset / Code Repository URL</label>
               <input id="sub-repo" name="repo_url" type="url" placeholder="https://github.com/... or huggingface.co/..." data-zh-placeholder="https://github.com/... 或 huggingface.co/..." />
             </div>
             <div class="form-field">
-              <label for="sub-role" data-i18n="fRole">基准类型</label>
+              <label for="sub-role" data-i18n="fRole">Resource Role</label>
               <select id="sub-role" name="role">
                 <option value="benchmark 或挑战赛" data-zh="Benchmark 或挑战赛">Benchmark or challenge</option>
                 <option value="社区数据集" data-zh="社区数据集">Community dataset</option>
@@ -490,19 +499,19 @@
               </select>
             </div>
             <div class="form-field">
-              <label for="sub-citations" data-i18n="fCitations">当前引用量（可选）</label>
+              <label for="sub-citations" data-i18n="fCitations">Current Citations (Optional)</label>
               <input id="sub-citations" name="citations" type="number" min="0" value="0" />
             </div>
             <div class="form-field span-2">
-              <label data-i18n="fModalities">涵盖模态（可多选）</label>
+              <label data-i18n="fModalities">Modalities of the test data (tick all that apply) *</label>
               <div class="modality-list" id="sub-modalities"><!-- options from MODALITIES in js/i18n.js --></div>
             </div>
             <div class="form-field span-2">
-              <label for="sub-task" data-i18n="fTask">核心临床评测任务描述（可选）</label>
+              <label for="sub-task" data-i18n="fTask">Core Clinical Evaluation Task (Optional)</label>
               <textarea id="sub-task" name="task" rows="2" placeholder="Briefly describe the test inputs, model task and source of the reference answers..." data-zh-placeholder="简述测试输入、模型任务与标准答案来源..."></textarea>
             </div>
             <div class="form-field">
-              <label for="sub-author" data-i18n="fSubmitter">提交者署名（可选）</label>
+              <label for="sub-author" data-i18n="fSubmitter">Your name (optional, shown publicly)</label>
               <input id="sub-author" name="submitted_by" type="text" maxlength="80" />
             </div>
           </div>
@@ -529,7 +538,7 @@
         </svg>
         <div>
           <div class="footer-title">MedBench Atlas</div>
-          <div class="footer-tagline" data-i18n="footerTagline">医学 AI 基准的证据审计与检索</div>
+          <div class="footer-tagline" data-i18n="footerTagline">Evidence audit and search for medical AI benchmarks</div>
         </div>
       </div>
       <dl class="footer-stats" id="footer-stats"><!-- populated by JS --></dl>

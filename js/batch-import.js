@@ -1,5 +1,5 @@
 // Admin console, "Batch import" tab: paste DOIs / arXiv IDs or load a CSV, look the papers up,
-// correct them in a table, then put them in the review queue as ordinary pending submissions.
+// correct them in a table, then store them as ordinary submissions (public at once when review is off).
 
 import { DIRECTIONS } from "./i18n.js";
 import { createPendingSubmissions } from "./supabase-client.js";
@@ -164,7 +164,9 @@ async function submit() {
   B.rows = B.rows.filter(r => !done.has(r.key));
   B.busy = "";
   B.note = done.size < rows.length ? T(`${rows.length - done.size} 篇导入失败，原因见表格。`, `${rows.length - done.size} papers failed; see the table.`) : "";
-  if (done.size) showToast(T(`已导入 ${done.size} 篇，等待审核`, `${done.size} papers added to the review queue`));
+  if (done.size) showToast(ctx.reviewRequired
+    ? T(`已导入 ${done.size} 篇，等待审核`, `${done.size} papers added to the review queue`)
+    : T(`已导入 ${done.size} 篇，已公开`, `${done.size} papers imported and public`));
   // Show the queue only when nothing is left to fix here
   await ctx.onImported(done.size > 0 && !B.rows.length);
 }
@@ -219,7 +221,7 @@ function draw() {
   host.innerHTML = `
     <div class="chart-card bi-input">
       <label for="bi-text"><strong>${T("粘贴 DOI 或 arXiv 编号", "Paste DOIs or arXiv IDs")}</strong></label>
-      <p class="small-muted">${T("每行一个，也可以粘贴链接。导入后先进入投稿审核，通过后才公开，并标为社区投稿，不计入筛选得到的论文。", "One per line; links also work. Papers go to the review queue first, and are shown as community submissions, separate from the screened list.")}</p>
+      <p class="small-muted">${T("每行一个，也可以粘贴链接。", "One per line; links also work. ")}${ctx.reviewRequired ? T("导入后先进入待审核，通过后才公开。", "Papers go to the review queue first. ") : T("导入后直接公开。", "Papers are public as soon as they are imported. ")}${T("这些论文标为社区投稿，不计入筛选得到的论文。", "They are shown as community submissions, separate from the screened list.")}</p>
       <textarea id="bi-text" class="input-ctrl" rows="5" placeholder="10.1038/s41586-023-06291-2&#10;2503.10694" ${lock}>${esc(B.text)}</textarea>
       <div class="bi-actions">
         <button type="button" class="btn btn-primary" data-bi="lookup" ${lock}>${T("查询", "Look up")}</button>

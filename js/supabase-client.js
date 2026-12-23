@@ -142,6 +142,8 @@ export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
     id: s.bibkey,
     submission_id: s.id,
     is_mine: Boolean(s.is_mine),
+    others_rated: Boolean(s.others_rated),   // hidden ratings count too; known for own papers and to admins
+    n_ratings: s.n_ratings || 0,
     bibkey: s.bibkey,
     name: s.name,
     resource_name: s.name,
@@ -272,7 +274,7 @@ function submissionRow(payload, uid, suffix = "") {
     data_access: payload.data_access || "not_stated",
     submitted_by: payload.submitted_by || "",
     doi_meta: payload.doi_meta || {},
-    status: "pending",
+    status: "pending",   // the database decides: public at once when review is switched off
   };
 }
 
@@ -328,8 +330,7 @@ export async function moderateSubmission(submissionId, status, reviewNote = "") 
   return data;
 }
 
+// Together with its ratings. For the submitter (until somebody else has rated it) and admins.
 export async function deleteSubmissionById(submissionId) {
-  const sb = await getSupabase();
-  const { error } = await sb.from("submissions").delete().eq("id", submissionId);
-  if (error) throw error;
+  await rpc("delete_submission", { p_id: submissionId });
 }
