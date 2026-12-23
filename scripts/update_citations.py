@@ -20,21 +20,24 @@ expected, nothing is written and the run fails.
 Optional environment variables: OPENALEX_API_KEY, S2_API_KEY. They are never printed.
 """
 
+import calendar
 import datetime as dt
+import difflib
+import html
 import json
+import math
 import os
 import re
 import ssl
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 
-sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build_dataset import OUT_DIR, WEB_DIR, add_citation_scores, mid_date, same_title  # noqa: E402
-
+WEB_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT_DIR = os.path.join(WEB_DIR, "data")
 LIVE = os.path.join(OUT_DIR, "citations_live.json")
 OA_KEY = os.environ.get("OPENALEX_API_KEY", "").strip()
 S2_KEY = os.environ.get("S2_API_KEY", "").strip()
@@ -47,6 +50,53 @@ TODAY = dt.datetime.now(dt.timezone.utc).date()
 _ctx = ssl.create_default_context()
 if not _ctx.get_ca_certs() and os.path.exists("/etc/ssl/cert.pem"):
     _ctx = ssl.create_default_context(cafile="/etc/ssl/cert.pem")
+
+
+def day(s):
+    """ISO date; a day past the end of the month (2025-02-29) means the last day."""
+    y, m, d = map(int, s.split("-"))
+    return dt.date(y, m, min(d, calendar.monthrange(y, m)[1]))
+
+
+def mid_date(first_public):
+    """First-public date; an interval 'a..b' or a bare year is taken at its midpoint."""
+    s = (first_public or "").strip()
+    if ".." in s:
+        a, b = (day(x) for x in s.split(".."))
+        return a + (b - a) / 2
+    if re.fullmatch(r"\d{4}", s):
+        return dt.date(int(s), 7, 2)
+    return day(s) if s else None
+
+
+def norm_title(t):
+    """Title in plain lower-case letters and digits, for comparison."""
+    t = html.unescape(html.unescape(t or ""))
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = re.sub(r"\\[a-zA-Z]+\s*", " ", t)
+    t = re.sub(r"['\u2018\u2019\u02bc`]", "", t)
+    t = re.sub(r"[\u2010-\u2015\u2212]", " ", t)
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+
+
+def same_title(a, b):
+    """Same paper: the normalised titles are equal or nearly equal."""
+    a, b = norm_title(a), norm_title(b)
+    return bool(a) and (a == b or difflib.SequenceMatcher(None, a, b).ratio() >= 0.9)
+
+
+def add_citation_scores(items):
+    """Set citation_score (log-normalised by the corpus maximum) on every item; return the two maxima."""
+    max_cit = max((x["citations"] for x in items), default=1)
+    max_cpm = max((x["cpm"] for x in items), default=1.0)
+    log_max_cit = math.log10(1 + max_cit)
+    log_max_cpm = math.log10(1 + max_cpm)
+    for x in items:
+        c_norm = 100.0 * math.log10(1 + x["citations"]) / log_max_cit if log_max_cit > 0 else 0.0
+        v_norm = 100.0 * math.log10(1 + x["cpm"]) / log_max_cpm if log_max_cpm > 0 else 0.0
+        x["citation_score"] = round(0.65 * c_norm + 0.35 * v_norm, 1)
+    return max_cit, max_cpm
 
 
 class LookupFailed(Exception):

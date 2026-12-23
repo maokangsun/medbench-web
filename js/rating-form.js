@@ -1,6 +1,5 @@
 // The human scoring form: what is asked, when a follow-up question appears, and the checks.
-// Same fields and checks as the fill-in workbook (audit/scoring_form/打分审计表_填写版_v0.1.xlsx,
-// Scoring_Form_fill-in_v1_EN.xlsx). The scoring rules themselves are in rubric.js.
+// The scoring rules themselves are in rubric.js.
 // No DOM in this file, so it can be tested on its own.
 
 import { RUBRIC_CRITERIA, RUBRIC_GROUPS } from "./rubric.js";
@@ -34,7 +33,7 @@ export const ROLE_OPTIONS = [
 ];
 
 /* Asked only for a paper a rater has just added: it has not been through this project's screening,
-   so these cover the inclusion criteria (search_filter/SCOPE_v3.md). Not scored; the admin sees the
+   so these cover the inclusion criteria. Not scored; the admin sees the
    answers when reviewing the paper. Stored as answers.scope. */
 export const SCOPE_OPTIONS = [O("yes", "是", "Yes"), O("no", "否", "No"), O("unsure", "不确定", "Unsure")];
 export const SCOPE_QUESTIONS = [

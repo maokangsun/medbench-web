@@ -1,5 +1,5 @@
 // "My contributions": what the signed-in user has added and rated, with edit and delete.
-// The rules shown here are enforced in the database (own_submission and update_submission in schema.sql).
+// The rules shown here are enforced in the database.
 
 import { ROLE_OPTIONS, RECOMMEND_OPTIONS, optionLabel } from "./rating-form.js";
 import { deleteRating, deleteSubmissionById } from "./supabase-client.js";

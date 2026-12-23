@@ -27,6 +27,7 @@ import { esc, safeHttpUrl, doiToUrl, paperUrl, showToast, csvCell, downloadText 
 import { verifyPaperIdentifier, beforeWindow, buildDuplicateIndex, findDuplicateInCatalog, parsePaperIdentifier } from "./verifier.js";
 
 const LOCAL_STORAGE_KEY = "medbench_atlas_community_v1";
+const CLOUD_WAIT_MS = 10000;
 const UI_KEY = "medbench_ui";              // language and theme carried to rate.html and back, this tab only
 const RETURN_KEY = "medbench_rate_return"; // set by rate.html before sign-in
 const NAME_KEY = "medbench_rater";         // name and role typed last time, shared with rate.html
@@ -229,7 +230,11 @@ async function initData() {
   if (isSupabaseConfigured()) {
     state.backendMode = "supabase";
     const sb = await getSupabase();
-    await refreshSupabaseData();
+    // On a stalled connection show the papers after 10 s; ratings and the account follow when they arrive.
+    let late = false;
+    const cloud = refreshSupabaseData().then(() => { if (late) renderAll(); });
+    await Promise.race([cloud, new Promise(done => setTimeout(() => { late = true; done(); }, CLOUD_WAIT_MS))]);
+    if (late) state.cloudReadError = "Timed out";
 
     // Surface OAuth callback errors cleanly (e.g. bad_oauth_state) instead of failing silently
     const urlParams = new URLSearchParams(window.location.search);
@@ -249,7 +254,7 @@ async function initData() {
       renderAll();
     });
   } else {
-    // Only probe local server.py when running on localhost / 127.0.0.1
+    // Without the database: ask for a local test server, on this computer only
     const isLocalHost = ["localhost", "127.0.0.1"].includes(window.location.hostname);
     if (isLocalHost) {
       try {
@@ -299,7 +304,7 @@ function renderStoragePill() {
     : state.backendMode === "supabase"
     ? "Cloud Persistence (Supabase)"
     : state.backendMode === "api"
-    ? "Live Persistence (server.py)"
+    ? "Local test server"
     : "Static Mode (localStorage)";
 }
 

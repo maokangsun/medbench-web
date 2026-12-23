@@ -1,14 +1,11 @@
-// The 16 scored criteria (C1–C16), as in the author's scoring form (audit/scoring_form/):
-//   Chinese: 打分审计表_试用版_v0.1.docx (master copy, 2026-12-09)
-//   English: Scoring_Form_pilot_v2_EN.docx / _v3_EN.docx (2026-12-10)
-// The Word files are the source: when they change, update this file, never the other way round.
+// The 16 scored criteria (C1–C16) of the scoring form, in Chinese and English.
 // Left out here: the rationales, the fields annotators fill in ("Record"), and the validity check.
 // Each level is a list of alternatives; an item may carry a case label (tz / te).
 // `notes` holds the definitions and rules that change a score.
 
 const L = (zh, en, tz = "", te = "") => ({ zh, en, tz, te });
 
-// Written as "schema" in every audit record; scripts/build_dataset.py uses the same id.
+// Written as "schema" in every audit record.
 export const RUBRIC_SCHEMA = "form-2026-12-10";
 export const RUBRIC_DATE = "2026-12-10";
 

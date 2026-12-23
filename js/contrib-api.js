@@ -1,4 +1,4 @@
-// Review switch and changes to one's own papers (functions in supabase/schema.sql).
+// Review switch and changes to one's own papers.
 // Kept apart from supabase-client.js: right after an update a browser may still hold the old copy of that
 // file, and importing a name it does not have would stop the whole page.
 

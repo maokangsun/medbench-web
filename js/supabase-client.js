@@ -28,7 +28,7 @@ export function isSupabaseConfigured() {
 export async function getSupabase() {
   if (!isSupabaseConfigured()) return null;
   if (_client) return _client;
-  const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
+  const { createClient } = await import("./vendor/supabase-js-2.121.0.js");
   _client = createClient(normalizeSupabaseUrl(APP_CONFIG.SUPABASE_URL), APP_CONFIG.SUPABASE_ANON_KEY, {
     auth: {
       persistSession: true,
@@ -189,7 +189,7 @@ async function rpc(name, args) {
   return data;
 }
 
-// { bibkey: Rating[] }, newest first. See supabase/ratings.sql for who may read what.
+// { bibkey: Rating[] }, newest first.
 export async function fetchRatings() {
   if (!isSupabaseConfigured()) return {};
   const byBib = {};
@@ -207,7 +207,7 @@ export const deleteRating = id => rpc("delete_rating", { p_id: id });
 export const adminListRatings = async () => ((await rpc("admin_list_ratings")) || []).map(mapRating);
 export const adminSetRatingHidden = (id, hidden) => rpc("admin_set_rating_hidden", { p_id: id, p_hidden: hidden });
 
-// Columns everyone may read; the rest comes from submission_private(). Keep in step with schema.sql.
+// Columns everyone may read; the rest comes from submission_private().
 const PUBLIC_COLUMNS = "id,bibkey,name,title,category,venue,year,doi,repo_url,role,task,citations,modalities,"
   + "data_access,submitted_by,doi_verified,doi_meta,status,reviewed_at,created_at";
 
@@ -217,7 +217,7 @@ async function fetchPrivateFields(sb) {
   const uid = sess?.session?.user?.id;
   if (!uid) return new Map();
   let { data, error } = await sb.rpc("submission_private");
-  if (error?.code === "PGRST202") {   // the function is not in the database yet: schema.sql still to be run again
+  if (error?.code === "PGRST202") {   // the function is not in the database yet
     ({ data, error } = await sb.from("submissions").select("id,user_id,submitter_github,reviewed_by,review_note"));
     data = (data || []).map(r => ({ ...r, is_mine: r.user_id === uid }));
   }

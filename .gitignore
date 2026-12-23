@@ -1,0 +1,23 @@
+# Kept on the maintainer's computer: setup notes, database scripts and build inputs.
+# The site and the two scheduled jobs do not need them.
+/MAINTENANCE.md
+/SUPABASE_SETUP.md
+/DESIGN_PROPOSAL.md
+/supabase/
+/deploy-templates/
+/server.py
+/scripts/build_dataset.py
+/data/display_names.csv
+/data/citations_manual.csv
+/data/community_state.json
+
+# Never publish
+.env*
+secret/
+*.key
+*.pem
+
+# System files
+.DS_Store
+__pycache__/
+*.pyc

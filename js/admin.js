@@ -1,5 +1,5 @@
 // Admin console, "Ratings" and "Raters" tabs. The only place where GitHub usernames of raters appear;
-// the database returns them to admins only (supabase/ratings.sql).
+// the database returns them to admins only.
 
 import { RUBRIC_GROUPS, RUBRIC_CRITERIA } from "./rubric.js";
 import {
