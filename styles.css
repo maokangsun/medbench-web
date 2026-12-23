@@ -2258,6 +2258,17 @@ input[type="range"] {
   }
 }
 
+/* Signed in: the extra tabs and the account name never fit on one row, whatever the window width */
+.topbar-inner:where(:has(#nav-mine:not(.hidden))) { flex-wrap: wrap; padding-top: 8px; }
+.main-nav:where(:has(#nav-mine:not(.hidden))) {
+  order: 3;
+  flex: 0 0 100%;
+  height: 44px;
+  margin: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 @media (max-width: 900px) {
   .kpi-grid { grid-template-columns: repeat(2, 1fr); row-gap: 16px; }
   .kpi-grid .kpi-box:nth-child(odd) { padding-left: 0; border-left: none; }
