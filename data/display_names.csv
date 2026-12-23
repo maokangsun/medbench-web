@@ -1,0 +1,271 @@
+﻿bibkey,name,named_in_paper,paper_title
+xu2024whole,26-task digital pathology benchmark,no,A whole-slide foundation model for digital pathology from real-world data.
+yang2023interpretable,Mental health explanation rating dataset,no,Towards Interpretable Mental Health Analysis with Large Language Models
+yim2023aci,aci-bench,yes,Aci-bench: a Novel Ambient Clinical Intelligence Dataset for Benchmarking Automatic Visit Note Generation.
+campanella2025clinical,22-task clinical pathology benchmark,no,A clinical benchmark of public self-supervised pathology foundation models.
+mckeen2024ecg,MIMIC-IV-ECG machine reads benchmark,no,ECG-FM: An Open Electrocardiogram Foundation Model
+kim2025limitations,mARC-QA,yes,Limitations of Large Language Models in Clinical Problem-Solving Arising from Inflexible Reasoning
+katz2024gpt,Israeli residency board exam benchmark,no,GPT versus Resident Physicians - A Benchmark Based on Official Board Scores.
+gatidis2024results,autoPET,yes,Results from the autoPET challenge on fully automated lesion segmentation in oncologic PET/CT imaging
+ma2024generalizable,72-task computational pathology benchmark,no,A generalizable pathology foundation model using a unified knowledge distillation pretraining framework.
+zhang2023children,Children's dental radiograph dataset,no,Children's dental panoramic radiographs dataset for caries segmentation and dental disease detection.
+rydzewski2024comparative,50-question clinical oncology benchmark,no,Comparative Evaluation of LLMs in Clinical Oncology.
+zhang2023warpformer,MIMIC-III clinical time-series benchmark,no,Warpformer: A Multi-scale Modeling Approach for Irregular Clinical Time Series
+gonzalez2023benchmark,PPG blood pressure benchmark,no,A benchmark for machine-learning based non-invasive blood pressure estimation using photoplethysmogram.
+hongxujiang2023microsegnet,Micro-ultrasound prostate dataset,no,MicroSegNet: A Deep Learning Approach for Prostate Segmentation on Micro-Ultrasound Images
+zhang2024largec,Multi-center pancreas MRI dataset,no,Large-scale multi-center CT and MRI segmentation of pancreas with deep learning.
+wang2023dhc,Class-imbalanced organ segmentation benchmark,no,DHC: Dual-debiased Heterogeneous Co-training Framework for Class-imbalanced Semi-supervised Medical Image Segmentation
+hu2024psycollm,Psychological counseling exam benchmark,no,PsycoLLM: Enhancing LLM for Psychological Understanding and Evaluation
+lu2023neuron,rPPG domain generalization benchmark,no,Neuron Structure Modeling for Generalizable Remote Physiological Measurement
+bai2023surgical,EndoVis-18-VQLA,yes,Surgical-VQLA: Transformer with Gated Vision-Language Embedding for Visual Question Localized-Answering in Robotic Surgery
+yeung2025psychogenic,psychosis-bench,yes,"The Psychogenic Machine: Simulating AI Psychosis, Delusion Reinforcement and Harm Enablement in Large Language Models"
+zhao2024ecg,PTB-XL report generation benchmark,no,ECG-Chat: A Large ECG-Language Model for Cardiac Disease Diagnosis
+ullrich2023fall,FallRiskPD,yes,Fall Risk Prediction in Parkinson's Disease Using Real-World Inertial Sensor Gait Data.
+linxi2023image,Low-light rPPG heart rate database,no,Image Enhancement for Remote Photoplethysmography in a Low-Light Environment
+wan2025meit,ECG report generation benchmark,no,MEIT: Multimodal Electrocardiogram Instruction Tuning on Large Language Models for Report Generation
+eulig2024benchmarking,Low-dose CT denoising benchmark,no,Benchmarking deep learning-based low-dose CT image denoising algorithms.
+yap2024diabetic,DFUC 2022,yes,Diabetic foot ulcers segmentation challenge report: Benchmark and analysis.
+yang2026topcow,TopCoW,yes,The TopCoW Challenge - Topology-Aware Circle of Willis Segmentation for CT and MR Angiography.
+hu2025beyond,OpenR1-Psy,yes,Beyond Empathy: Integrating Diagnostic and Therapeutic Reasoning with Large Language Models for Mental Health Counseling
+wang2023knowledge,cMedKnowQA,yes,Knowledge-tuning Large Language Models with Structured Medical Knowledge Bases for Reliable Response Generation in Chinese
+almansoori2025medagentsim,Simulated clinical diagnosis benchmark,no,MedAgentSim: Self-Evolving Multi-Agent Simulations for Realistic Clinical Interactions
+lee2024low,LDCTIQAC 2023,yes,Low-dose computed tomography perceptual image quality assessment.
+luz2024connected,TAUKADIAL,yes,Connected Speech-Based Cognitive Assessment in Chinese and English
+lyu2025state,CMRxRecon Challenge,yes,The state-of-the-art in cardiac MRI reconstruction: Results of the CMRxRecon challenge in MICCAI 2023.
+shakeri2024few,Few-shot medical VLM benchmark,no,Few-shot Adaptation of Medical Vision-Language Models
+tibrewala2024fastmri,fastMRI Prostate,yes,"FastMRI Prostate: A public, biparametric MRI dataset to advance machine learning for prostate cancer imaging."
+zenk2024comparative,Segmentation failure detection benchmark,no,Comparative benchmarking of failure detection methods in medical image segmentation: Unveiling the role of confidence aggregation.
+zhou2025uncertainty,Uncertainty-aware diagnosis datasets,no,Uncertainty-aware large language models for explainable disease diagnosis.
+garciaferrero2024medmt5,Multilingual AbstRCT benchmark,no,MedMT5: An Open-Source Multilingual Text-to-Text LLM for the Medical Domain
+fogelberg2023domain,Domain-shifted dermoscopy datasets,no,Domain shifts in dermoscopic skin cancer datasets: Evaluation of essential limitations for clinical translation
+li2025alfa,MediQ-AskDocs,yes,ALFA: Aligning LLMs to Ask Good Questions A Case Study in Clinical Reasoning
+wang2023automateda,Human-rated MSLR-Cochrane summary dataset,no,Automated Metrics for Medical Multi-Document Summarization Disagree with Human Evaluations
+schroth2024emergency,Emergency response radar dataset,no,Emergency Response Person Localization and Vital Sign Estimation Using a Semi-Autonomous Robot Mounted SFCW Radar.
+huang2024la,Laryngeal cancer histopathology dataset,no,LA-ViT: A Network With Transformers Constrained by Learned-Parameter-Free Attention for Interpretable Grading in a New Laryngeal Histopathology Image Dataset.
+lituiev2023automatic,Back pain social determinants corpus,no,Automatic extraction of social determinants of health from medical notes of chronic lower back pain patients.
+bai2024surgical,EndoVis-18-VQLA (extended),yes,Surgical-VQLA++: Adversarial Contrastive Learning for Calibrated Robust Visual Question-Localized Answering in Robotic Surgery
+wu2025portable,mBRSET,yes,"A portable retina fundus photos dataset for clinical, demographic, and diabetic retinopathy prediction."
+labella2024analysis,BraTS 2023 Meningioma,yes,Analysis of the BraTS 2023 Intracranial Meningioma Segmentation Challenge
+li2023clinical,AutoImplant II,yes,Towards clinical applicability and computational efficiency in automatic cranial implant design: An overview of the AutoImplant 2021 cranial implant design challenge.
+mahajan2023overview,2022 n2c2 Track 1,yes,Overview of the 2022 n2c2 shared task on contextualized medication event extraction in clinical notes.
+yang2026largef,13-dataset surgical video benchmark,no,Large-scale self-supervised video foundation model for intelligent surgery.
+bodzas2023high,White blood cell image dataset,no,A high-resolution large-scale dataset of pathological and normal white blood cells.
+tao2024early,PROCESS Challenge,yes,Early Dementia Detection Using Multiple Spontaneous Speech Prompts: The PROCESS Challenge
+goudarzi2023segmentation,Lymphedema arm ultrasound dataset,no,Segmentation of Arm Ultrasound Images in Breast Cancer-Related Lymphedema: A Database and Deep Learning Algorithm.
+lin2023shifting,Breast ultrasound video segmentation dataset,no,Shifting More Attention to Breast Lesion Segmentation in Ultrasound Videos
+zhou2026federated,Federated medical imaging benchmark,no,Federated Learning for Medical Image Classification: A Comprehensive Benchmark.
+bai2024psfhs,PSFHS,yes,PSFHS challenge report: Pubic symphysis and fetal head segmentation from intrapartum ultrasound images.
+zhu2025ask,Multi-turn consultation benchmark,no,Ask Patients with Patience: Enabling LLMs for Human-Centric Medical Dialogue with Grounded Reasoning
+hein2025next,Spine surgery instrument pose dataset,no,Next-generation surgical navigation: Marker-less multi-view 6DoF pose estimation of surgical instruments.
+gopalakrishnan2024causality,Gestational diabetes causality corpus,no,Causality extraction from medical text using Large Language Models (LLMs)
+liao2023automatic,USMLE multi-turn consultation benchmark,no,An Automatic Evaluation Framework for Multi-turn Medical Consultations Capabilities of Large Language Models
+pipoli2025im,Missing-modality brain tumor benchmark,no,IM-Fuse: A Mamba-based Fusion Block for Brain Tumor Segmentation with Incomplete Modalities
+xu2025vsnet,Hepatic and portal vein CT dataset,no,VSNet: Vessel Structure-aware Network for hepatic and portal vein segmentation.
+cheng2025understanding,Medical image artefact benchmark,no,Understanding the robustness of vision-language models to medical image artefacts.
+junma2024efficient,Promptable medical segmentation challenge,no,Efficient MedSAMs: Segment Anything in Medical Images on Laptop
+kromp2023annotated,Human blastocyst image dataset,no,An annotated human blastocyst dataset to benchmark deep learning architectures for in vitro fertilization.
+li2023hierarchicala,Relabeled BACH breast histology dataset,no,A Hierarchical Graph V-Net With Semi-Supervised Pre-Training for Histological Image Based Breast Cancer Classification.
+ahmed2025annotated,Intraoral dental caries dataset,no,Annotated intraoral image dataset for dental caries detection.
+abdelkadir2024diverse,Cross-cultural Twitter depression dataset,no,"Diverse Perspectives, Divergent Models: Cross-Cultural Evaluation of Depression Detection on Twitter"
+ji2024frontiers,ColonINST,yes,Frontiers in Intelligent Colonoscopy
+aofanjiang2023multi,PTB-XL anomaly localization benchmark,no,Multi-scale Cross-restoration Framework for Electrocardiogram Anomaly Detection
+tseng2023open,Metaphase chromosome image dataset,no,An Open Dataset of Annotated Metaphase Cell Images for Chromosome Identification.
+yao2024overview,2024 Chemotherapy Timeline Shared Task,yes,Overview of the 2024 Shared Task on Chemotherapy Treatment Timeline Extraction
+deng2025medka,cMKGQA,yes,MedKA: A knowledge graph-augmented approach to improve factuality in medical Large Language Models.
+hegselmann2024data,Hallucinations-MIMIC-DI,yes,A Data-Centric Approach To Generate Faithful and High Quality Patient Summaries with Large Language Models
+keles2024llms,Medical translation benchmark,no,LLMs-in-the-loop Part-1: Expert Small AI Models for Bio-Medical Text Translation
+hou2024ultrasonography,Thyroid nodule ultrasound dataset,no,An ultrasonography of thyroid nodules dataset with pathological diagnosis annotation for deep learning.
+jain2023segmenting,Hacking the Human Body,yes,Segmenting functional tissue units across human organs using community-driven development of generalizable machine learning algorithms.
+xiao2025describe,Region-specific medical captioning benchmark,no,Describe Anything in Medical Images
+li2024multib,Multi-center dental panoramic dataset,no,"A Multi-center Dental Panoramic Radiography Image Dataset for Impacted Teeth, Periodontitis, and Dental Caries: Benchmarking Segmentation and Classification Tasks."
+wang2023brain,Brain tumor recurrence MRI dataset,no,A brain MRI dataset and baseline evaluations for tumor recurrence prediction after Gamma Knife radiotherapy.
+alhamed2024classifying,Before/after depression posts dataset,no,Classifying Social Media Users before and after Depression Diagnosis via Their Language Usage: A Dataset and Study
+islam2024accessible,Parkinson's webcam screening dataset,no,"Accessible, At-Home Detection of Parkinson’s Disease via Multi-Task Video Analysis"
+srikanth2024pregnant,Maternal health question inference dataset,no,Pregnant Questions: The Importance of Pragmatic Awareness in Maternal Health Question Answering
+zhao2026x,Lay radiology report dataset,no,X-ray Made Simple: Lay Radiology Report Generation and Robust Evaluation
+shi2025benefit,TOF-MRA cerebrovascular segmentation dataset,no,Benefit from public unlabeled data: A Frangi filter-based pretraining network for 3D cerebrovascular segmentation.
+li2024ballistocardiogram,Ballistocardiogram sleep dataset,no,A ballistocardiogram dataset with reference sensor signals in long-term natural sleep environments.
+aich2022intelligent,Psychiatric interview transcript dataset,no,Towards Intelligent Clinically-Informed Language Analyses of People with Bipolar Disorder and Schizophrenia
+kim2023covid,COVID-19 vaccine misinformation tweets,no,COVID-19 Vaccine Misinformation in Middle Income Countries
+braun2025egoppg,egoPPG-DB,yes,egoPPG: Heart Rate Estimation from Eye-Tracking Cameras in Egocentric Systems to Benefit Downstream Vision Tasks
+hasan2025mental,Reddit mental health multi-class dataset,no,Mental Multi-class Classification on Social Media: Benchmarking Transformer Architectures against LSTM Models
+jian2024lung,Lung nodule cancer type dataset,no,A Lung Nodule Dataset with Histopathology-based Cancer Type Annotation.
+peppa2023mc,Breast brachytherapy dose test case,no,A MC-based anthropomorphic test case for commissioning model-based dose calculation in interstitial breast 192-Ir HDR brachytherapy.
+zarkogianni2023smarty4covida,smarty4covid,yes,The smarty4covid dataset and knowledge base as a framework for interpretable physiological audio data analysis.
+du2026possible,Diagnostic uncertainty benchmark,no,Possible or Definite? A Benchmark for Evaluating Diagnostic Uncertainty Preservation in Clinical Text
+jakobdexl2026autopet3,autoPET3,yes,The autoPET3 challenge: Automated lesion segmentation in whole-body PET/CT - Multitracer multicenter generalization.
+kendallschmidtamericancollegeofradiology2024fair,2022 ACR-NCI-NVIDIA FL Challenge,yes,Fair evaluation of federated learning algorithms for automated breast density classification: The results of the 2022 ACR-NCI-NVIDIA federated learning challenge.
+cao2025mpoxvlm,Mpox skin lesion dataset,no,MpoxVLM: A Vision-Language Model for Diagnosing Skin Lesions from Mpox Virus Infection
+falach2024annotated,Intracranial EEG discharge dataset,no,Annotated interictal discharges in intracranial EEG sleep data and related machine learning detection scheme.
+han2025integrated,Mycobacterial chest CT dataset,no,An Integrated Mycobacterial CT Imaging Dataset with Multispecies Information.
+jang2024digital,Panic symptom phenotyping dataset,no,A digital phenotyping dataset for impending panic symptoms: a prospective longitudinal study.
+liang2025multi,Endometriosis pelvic MRI dataset,no,A Multi-Modal Pelvic MRI Dataset for Deep Learning-Based Pelvic Organ Segmentation in Endometriosis.
+shao2025scalable,Medication discontinuation benchmark,no,Scalable Medication Extraction and Discontinuation Identification from Electronic Health Records Using Large Language Models
+zhao2025rethinking,Incremental instrument segmentation benchmark,no,Rethinking data imbalance in class incremental surgical instrument segmentation.
+ellis2025wer,Clinical ASR error impact benchmark,no,WER is Unaware: Assessing How ASR Errors Distort Clinical Understanding in Patient Facing Dialogue
+li2025cascaded,Breast ultrasound video lesion benchmark,no,Cascaded Inner-Outer Clip Retformer for Ultrasound Video Object Segmentation.
+zhang2023topology,orCaScore coronary artery labels,no,Topology-Preserving Automatic Labeling of Coronary Arteries via Anatomy-aware Connection Classifier
+jarchow2025benchmarking,Longevity recommendation benchmark,no,"Benchmarking large language models for personalized, biomarker-based health intervention recommendations."
+kim2026leme,Ophthalmology open-ended QA benchmark,no,LEME: open large language models for ophthalmology with advanced reasoning and clinical validation
+li2024empirical,Multi-organ segmentation fairness benchmark,no,An Empirical Study on the Fairness of Foundation Models for Multi-Organ Image Segmentation
+oh2024we,Digital pathology OOD benchmark,no,Are We Ready for Out-of-Distribution Detection in Digital Pathology?
+oukelmoun2025detecting,French summary omission dataset,no,Detecting Omissions in LLM-Generated Medical Summaries
+sorka2025multi,Israeli neurology board exam benchmark,no,A multi-agent approach to neurological clinical reasoning.
+tong2025renaissance,MIT-BIH streaming heart rate benchmark,no,Renaissance of RNNs in Streaming Clinical Time Series: Compact Recurrence Remains Competitive with Transformers
+yun2024automatically,RCT numerical results extraction dataset,no,Automatically Extracting Numerical Results from Randomized Controlled Trials with Large Language Models
+liang2024continuala,rPPG incremental learning benchmark,no,Continual Learning for Remote Physiological Measurement: Minimize Forgetting and Simplify Inference
+cinar2025benchmarking,DiaData hypoglycemia benchmark,no,Benchmarking Hypoglycemia Classification Using Quality-Enhanced DiaData.
+gorrepati2025mental,Relationship distress Reddit dataset,no,Mental Health and Relations: Detection of Mental Health Disorders Related to Relationship Issues Through Reddit Posts
+jian2024cross,CSTL,yes,A Cross Spatio-Temporal Pathology-based Lung Nodule Dataset.
+yakimov2024dataset,Skin and fingernail haemoglobin dataset,no,Dataset of human skin and fingernails images for non-invasive haemoglobin level assessment.
+zhu2023video,Infant non-nutritive sucking video dataset,no,A Video-based End-to-end Pipeline for Non-nutritive Sucking Action Recognition and Segmentation in Young Infants
+erdur2026agentic,Brain MRI agent VQA benchmark,no,Agentic Large Language Models for Training-Free Neuro-Radiological Image Analysis
+fletcher2023generation,COMS eye plaque dose test cases,no,Generation and comparison of 3D dosimetric reference datasets for COMS eye plaque brachytherapy using model-based dose calculations.
+hoang2022methodological,RCT methodology extraction corpus,no,Methodological information extraction from randomized controlled trial publications: a pilot study.
+ju2025delving,Full-spectrum medical OOD benchmark,no,Delving into Out-of-Distribution Detection with Medical Vision-Language Models
+nimo2025africa,African traditional medicine QA dataset,no,Africa Health Check: Probing Cultural Bias in Medical LLMs
+rofena2025augmented,CESM@UCBM (extended),yes,Augmented intelligence for multimodal virtual biopsy in breast cancer using generative artificial intelligence.
+wang2024imapscore,Medical fact evaluation benchmark,no,imapScore: Medical Fact Evaluation Made Easy
+wang2025eskinhealth,eSkinHealth,yes,eSkinHealth: A Multimodal Dataset for Neglected Tropical Skin Diseases
+xia2025vivo,In vivo laparoscopic de-smoking dataset,no,"In Vivo Laparoscopic Image De-Smoking Dataset, Evaluation, and Beyond."
+bai2025benchmark,Right atrium LGE-MRI benchmark,no,A Benchmark Framework for the Right Atrium Cavity Segmentation From LGE-MRIs.
+biffi2025temporal,REAL-Colon temporal segmentation labels,no,A temporal convolutional network-based approach and a benchmark dataset for colonoscopy video temporal segmentation.
+flepp2025automatic,Femur X-ray/CT registration dataset,no,Automatic multi-view X-ray/CT registration using bone substructure contours.
+lu2026genomic,VEP-eval,yes,Genomic heterogeneity inflates the performance of variant pathogenicity predictions
+rokuss2025divide,BreastDivider,yes,Divide and Conquer: A Large-Scale Dataset and Model for Left-Right Breast MRI Segmentation
+ugurdinc2025benchmarking,Radiation oncology vignette benchmark,no,"Benchmarking GPT-5 in Radiation Oncology: Measurable Gains, but Persistent Need for Expert Oversight"
+wang2024car,Car-Dcros,yes,Car-Dcros: A Dataset and Benchmark for Enhancing Cardiovascular Artery Segmentation through Disconnected Components Repair and Open Curve Snake
+xu2023regressing,Simulated-to-real TEE quality dataset,no,Regressing Simulation to Real: Unsupervised Domain Adaptation for Automated Quality Assessment in Transoesophageal Echocardiography
+chari2024implicit,Optically challenging rPPG dataset,no,Implicit Neural Models to Extract Heart Rate from Video
+fang2026spatio,Federated instrument segmentation benchmark,no,Spatio-Temporal Representation Decoupling and Enhancement for Federated Instrument Segmentation in Surgical Videos.
+htun2024mymedicon,myMediCon,yes,myMediCon: End-to-End Burmese Automatic Speech Recognition for Medical Conversations
+kopriva2025hyperspectral,Liver metastasis hyperspectral dataset,no,A hyperspectral imaging dataset and Grassmann manifold method for intraoperative pixel-wise classification of metastatic colon cancer in the liver.
+peng2024multimodal,ANOCA mental stress dataset,no,A multimodal physiological and psychological dataset for human with mental stress induced myocardial ischemia.
+pradeepkumar2026neural,EEG-to-report benchmark,no,Neural Signals Generate Clinical Notes in the Wild
+trivedi2026open,RSNA Screening Mammography Challenge,yes,Open-Source Dataset for the RSNA Screening Mammography Cancer Detection Challenge.
+yu2023mining,Re-annotated CVA-BUS video dataset,no,Mining Negative Temporal Contexts For False Positive Suppression In Real-Time Ultrasound Lesion Detection
+bai2026beyond,IUGC 2024,yes,Beyond benchmarks of IUGC: Rethinking requirements of deep learning method for intrapartum ultrasound biometry from fetal ultrasound videos.
+daghyani2026echoagent,Echocardiography video query benchmark,no,EchoAgent: guideline-centric reasoning agent for echocardiography measurement and interpretation.
+ghiasi2026explainable,OASIS-2 dementia status benchmark,no,Explainable machine learning for predicting longitudinal dementia status: Establishing a leakage-free benchmark.
+kurtansky2025automated,ISIC 2024,yes,Automated triage of cancer-suspicious skin lesions with 3D total-body photography.
+liu2025surgslot,iSurg,yes,SurgSLOT: Segment Anything in Surgical Videos via Semantic Long-term Tracking
+moukheiber2024unmasking,ICU respiratory support benchmark,no,Unmasking Societal Biases in Respiratory Support for ICU Patients through Social Determinants of Health
+ojemann2026multi,Stereo-EEG seizure onset dataset,no,Multi-expert consensus annotations of spontaneous and stimulation-induced seizures in stereotactic EEG
+padarha2026evaluating,AgentSLR,yes,Evaluating AI-based Scientific Knowledge Synthesis with Epidemiological Systematic Reviews
+pires2025retrieval,Pathology lab protocol QA dataset,no,Retrieval-Augmented Generation Assistant for Anatomical Pathology Laboratories
+unell2026cancerguide,CancerGUIDE,yes,CancerGUIDE: Cancer Guideline Understanding via Internal Disagreement Estimation
+ye2025scalable,Corrected MedCalc-Bench labels,no,Scalable Stewardship of an LLM-Assisted Clinical Benchmark with Physician Oversight
+busch2024open,Cardiac device chest X-ray dataset,no,Open Access Data and Deep Learning for Cardiac Device Identification on Standard DICOM and Smartphone-based Chest Radiographs.
+cosmo2025fedstenonet,Coronary stenosis angiography dataset,no,FedStenoNet: tackling domain shift in x-ray coronary angiography through a personalized federated detection framework.
+dongzhenxing2025transformer,Orthodontic tooth alignment dataset,no,Transformer-based Tooth Alignment Prediction with Occlusion and Collision Constraints
+gonzalezmoreno2025clinical,Spanish nut allergy corpus,no,"A clinical narrative corpus on nut allergy: annotation schema, guidelines and use case."
+maiti2026polysomnography,iSLEEPS,yes,Polysomnography Dataset for Sleep Analysis in Ischemic Stroke Patients.
+mata2025multicriteria,Spanish heart failure symptom corpus,no,Multicriteria Optimization of Language Models for Heart Failure With Preserved Ejection Fraction Symptom Detection in Spanish Electronic Health Records: Comparative Modeling Study.
+tang2025short,Vascular age pulse dataset,no,A short recorded pulse dataset for vascular age prediction in China.
+zhang2025nested,Liver surface landmark dataset,no,Nested resolution mesh-graph CNN for automated extraction of liver surface anatomical landmarks.
+ayoub2025re,Illness treatment planning dataset,no,Re-Thinking the Nature of Planning for Safe and Personalized Treatment Management Planning Using Large Language Models
+chen2026benchmarking,Photoacoustic tomography benchmark,no,Benchmarking Deep Learning-Based Reconstruction Methods for Photoacoustic Computed Tomography with Clinically Relevant Synthetic Datasets
+gao2026machine,PLAX ejection fraction benchmark,no,Machine Learning with Scarce Data: Ejection Fraction Prediction Using PLAX View
+grundmann2024data,Admission-note outcome drift benchmark,no,Data Drift in Clinical Outcome Prediction from Admission Notes
+ivan2026subphase,LUNG-MITO,yes,A Subphase-Labeled Mitotic Dataset for AI-powered Cell Division Analysis.
+lv2023mfr,TubeTK cerebrovascular annotation set,no,MFR-Net: Multi-Scale Feature Representation Module for 3D Cerebrovascular Segmentation
+ma2026policy4ood,State opioid policy dataset,no,Policy4OOD: A Knowledge-Guided World Model for Policy Intervention Simulation against the Opioid Overdose Crisis
+odoherty2024beyond,Cochrane evidence synthesis dataset,no,"Beyond Abstracts: A New Dataset, Prompt Design Strategy and Method for Biomedical Synthesis Generation"
+rezaei2026counterfactual,Cultural-cue MedQA benchmark,no,Counterfactual Cultural Cues Reduce Medical QA Accuracy in LLMs: Identifier vs Context Effects
+yu2026benchmarking,Synthetic genetic test report benchmark,no,Benchmarking LLM-based Information Extraction Tools for Medical Documents
+zhang2023decoupling,Weakly supervised polyp video dataset,no,Decoupling MIL Transformer-based Network for Weakly Supervised Polyp Detection
+zhao2024lost,ACDC right ventricle base labels,no,Lost in Tracking: Uncertainty-guided Cardiac Cine MRI Segmentation at Right Ventricle Base
+azeez2025truth,Anatomy true/false QA benchmark,no,"Truth, Trust, and Trouble: Medical AI on the Edge"
+bao2026bonbid,BONBID-HIE 2023,yes,BONBID-HIE 2023: Lesion Segmentation Challenge in BOston Neonatal Brain Injury Data for Hypoxic Ischemic Encephalopathy.
+bose2026ai,iSLEEPS,yes,AI Generalisation Gap in Comorbid Sleep Disorder Staging
+chen2026propl,Multi-organ ultrasound segmentation dataset,no,ProPL: Universal Semi-Supervised Ultrasound Image Segmentation via Prompt-Guided Pseudo-Labeling
+du2026largea,Acute coronary syndrome ECG dataset,no,"A large-scale 12-lead electrocardiogram dataset for acute coronary syndrome prediction containing 19,955 ECGs."
+faisal2026when,SOAP note generation benchmark,no,When Reasoning Hurts: Source-Aware Evaluation of Frontier LLMs for Clinical SOAP Note Generation
+feng2026adults,Missing teeth CBCT dataset,no,Adults' dental cone beam computed tomography images dataset for detecting and classifying missing teeth.
+guangui2026optimal,Psychiatric question selection benchmark,no,Optimal Question Selection from a Large Question Bank for Clinical Field Recovery in Conversational Psychiatric Intake
+gupta2025automated,Aphasia main concept dataset,no,Automated main concept generation for narrative discourse assessment in aphasia
+jimenoyepes2022distinguishing,Focus vs background pathogen corpus,no,Distinguishing between focus and background entities in biomedical corpora using discourse structure and transformers
+luo2026artifact,3D OCTA retinal vessel dataset,no,Artifact-suppressed 3D retinal microvascular segmentation via multi-scale topology regulation.
+mansour2025reference,Electronic brachytherapy test cases,no,Reference datasets for commissioning of model-based dose calculation algorithms for electronic brachytherapy.
+stoffl2026veritas,Imaging hypothesis testing benchmark,no,VERITAS: A Multi-agent Co-scientist for Verifiable Image-Derived Hypothesis Testing
+vepa2025multimodal,3D brain MRI VQA dataset,no,Multimodal LLM with Hierarchical Mixture-of-Experts for VQA on 3D Brain MRI
+wijethilake2026crossmoda,crossMoDA,yes,crossMoDA challenge: Evolution of cross-modality domain adaptation techniques for vestibular schwannoma and cochlea segmentation from 2021 to 2023.
+xia2025brar,Periodontal panoramic radiograph dataset,no,BRAR-anchored multimodal dataset of panoramic radiographs for periodontal bone resorption grading.
+yousaf2026morphxai,Blood parasite morphology dataset,no,MorphXAI: An Explainable Framework for Morphological Analysis of Parasites in Blood Smear Images
+blocker2025benchmarking,isiXhosa primary care speech dataset,no,Benchmarking IsiXhosa Automatic Speech Recognition and Machine Translation for Digital Health Provision
+cao2025asydisnet,Mammographic asymmetry dataset,no,AsyDisNet: Scalable Mammographic Asymmetry and Architectural Distortion Detection With Angle-Based Quadruplet Loss.
+chen2025multicentre,Tear meniscus segmentation dataset,no,Multicentre Pixel-Level Tear Meniscus Segmentation Dataset with Multimodal Imaging for Dry Eye Diagnosis.
+chen2026biogait,Clinical gait video benchmark,no,BioGait-VLM: A Tri-Modal Vision–Language–Biomechanics Framework for Interpretable Clinical Gait Assessment
+dantonoli2026gpt,Radiology report error benchmark,no,GPT-4.1 and Llama 3.3 70 fail to detect clinically relevant errors in radiology reports in zero-shot evaluation.
+giesa2026benchmarking,Clinical time-series imputation benchmark,no,Benchmarking imputation methods on real-world clinical time series with simulated spatio-temporal missingness.
+gregoirebechade2026evaluation,Synthetic respiratory hospitalisation dataset,no,Evaluation of respiratory disease hospitalisation forecasts using synthetic outbreak data.
+guo2026dr,Diagnostic inquiry benchmark,no,Dr. Assistant: Enhancing Clinical Diagnostic Inquiry via Structured Diagnostic Reasoning Data and Reinforcement Learning
+harvey2026multi,3D neuroimage MIL benchmark,no,A Multi-Dataset Benchmark of Multiple Instance Learning for 3D Neuroimage Classification
+hu2025report,IVIM-dMRI Reconstruction Grand Challenge,yes,Report on the quantitative intra-voxel incoherent motion diffusion MRI reconstruction grand challenge.
+lin2026unifield,Paired multi-field MRI dataset,no,UniField: A Unified Field-Aware MRI Enhancement Framework
+mukherjee2026raa,Patient-level oral cytology benchmark,no,RAA-MIL: A Novel Framework for Classification of Oral Cytology
+qi2025bidirectional,Infant periventricular lesion MRI dataset,no,Bidirectional Projection-Based Multi-Modal Fusion Transformer for Early Detection of Cerebral Palsy in Infants.
+rojaspizarro2026ct,CT tumor RECIST dataset,no,A CT Dataset with RECIST Measurements and Comprehensive Segmentation Masks for Tumors and Lymph Nodes.
+shimizu2024qa,Japanese clinical temporal corpus,no,QA-based Event Start-Points Ordering for Clinical Temporal Relation Annotation
+shu2026bronchopt,Synthetic bronchoscopy navigation benchmark,no,BronchOpt: vision-based pose optimization with fine-tuned foundation models for accurate bronchoscopy navigation.
+song2026ai,Apple Watch sleep staging dataset,no,AI-Driven Sleep Staging Using Instantaneous Heart Rate and Accelerometry: Insights From an Apple Watch Study.
+studer2024tumor,pT1-HBTG,yes,Tumor Budding T-cell Graphs: Assessing the Need for Resection in pT1 Colorectal Cancer Patients
+sun2024dna,2D-3D liver registration dataset,no,DNA-DIR: 2D-3D Geometry Embedding for Intraoperative Partial-to-Full Registration
+yi2026annotated,Blood culture Gram stain dataset,no,An annotated dataset of Gram stains from positive blood cultures.
+akbari2026generation,Prostate brachytherapy dose test cases,no,Generation of 3D reference dosimetric datasets towards adoption of model-based dose calculations for permanent implant prostate brachytherapy.
+cao2026clef,234-task clinical EEG benchmark,no,CLEF: EEG Foundation Models for Learning Clinical Semantics
+ghelichkhan2025comparison,Chest X-ray eye-tracking grounding benchmark,no,A Comparison of Object Detection and Phrase Grounding Models in Chest X-Ray Abnormality Localization Using Eye-Tracking Data
+gourabathina2026sense,Triage perturbation benchmark,no,Sense and Sensitivity: Benchmarking LLM Clinical Triage Recommendations with Physician Experts
+liu2026visiona,Frame-level echocardiogram benchmark,no,Can Vision Language Models Track a Heartbeat? A Benchmark on Frame-Level Echocardiogram Understanding
+morshuis2026understanding,Undersampled MRI segmentation benchmark,no,Understanding Benefits and Pitfalls of Current Methods for the Segmentation of Undersampled MRI Data.
+nguyen2024piseg,Polyp instance segmentation annotations,no,PISeg: Polyp Instance Segmentation with Texture Denoising and Adaptive Region
+park2026identifying,Radiology follow-up report corpus,no,Identifying Imaging Follow-Up in Radiology Reports: A Comparative Analysis of Traditional ML and LLM Approaches
+schwietering2026benchmarking,cpgQA-DE,yes,Benchmarking large language models for question answering on German clinical practice guidelines.
+shripadpate2025fine,AirRib,yes,Fine-Grained Rib Fracture Diagnosis with Hyperbolic Embeddings: A Detailed Annotation Framework and Multi-Label Classification Model
+sumer2023region,Facial genetic syndrome image dataset,no,Region-based Saliency Explanations on the Recognition of Facial Genetic Syndromes
+valentino2026digital,Red blood cell holography dataset,no,A Digital Holography-Based Dataset of Red Blood Cells for Machine and Deep Learning Analysis of Hereditary Anemias
+wang2026multicentera,Glaucoma surgery video dataset,no,Multicenter fine annotated surgical video dataset for minimally invasive glaucoma surgery.
+yang2025efms,Ischemic stroke DWI dataset,no,EFMS-Net: Efficient Frequency-Enhanced Multi-Scale Network for Ischemic Stroke Segmentation
+yim2025overview,MEDIQA-WV 2025,yes,Overview of the MEDIQA-WV 2025 Shared Task on Woundcare Visual Question Answering
+yu2026automatic,CMR ventricle localization benchmark,no,Automatic LV Localization and Short-Axis Plane Estimation from Arbitrary CMR Slice
+zhang2026honesty,Synthetic psychiatric intake benchmark,no,An Honesty-Aware Multi-Agent Framework for Synthetic Psychiatric Intake Data Generation
+zhang2026proactis,Next-examination proposal benchmark,no,ProActIS: Boosting LLMs' Proactive Information Seeking in Dynamic Clinical Workflows with a Lightweight Exam Proposer
+zuo2026dataset,Midpalatal suture CBCT dataset,no,A dataset of midpalatal suture maturation stage in cone-beam computed tomography.
+carvalho2026novel,Ziehl-Neelsen sputum smear dataset,no,A novel Ziehl-Neelsen sputum smear image database and deep learning strategy for automated detection of tuberculosis bacilli.
+chen2026curated,Arterial stiffness vascular age dataset,no,A curated arterial stiffness dataset for vascular age prediction in China.
+chen2026domain,dVRisk,yes,Domain Adaptive Multiple Instance Self-Training for Intraoperative Anomaly Detection.
+chu2026fairpneum,Multi-subtype pneumonia CT dataset,no,FairPneum: Improving Fairness in Pneumonia Diagnosis and Lesion Segmentation
+corbetta2026beyond,Medical VLM spurious correlation benchmark,no,Beyond Clean Test Sets: Spurious Correlations in Medical Vision-language Models and the Role of Concept Supervision
+das2026where,Ancestry genotype-phenotype benchmark,no,Where Tabular Foundation Models Falter on Genetic Data: Datasets That Expose and Provide a Path to Address the Gap
+elbakry2026multi,Abdominal CT diagnosis and report benchmark,no,A Multi-center Benchmark for Abdominal Disease Diagnosis and Report Generation from Non-Contrast CT
+faizan2026auditing,VQA-RAD paraphrase robustness corpus,no,Auditing and Mitigating Paraphrase Fragility in Medical Vision-Language Models
+garibli2025linguine,Longitudinal tumour segmentation benchmark,no,LinGuinE: Longitudinal Guidance Estimation for Volumetric Tumour Segmentation
+han2026selective,Medical VQA answerability benchmark,no,Selective Answering for Medical VQA via Parallel Independent Claim Verification
+hao2026mrseg3d,3D reasoning segmentation benchmark,no,MRSeg3D: A Perturbation-Resilient Model for 3D Medical Reasoning Segmentation
+imtiaz2026multimodal,Paired 3T/7T epilepsy MRI dataset,no,A multimodal epilepsy dataset of paired 3-Tesla and 7-Tesla MRI and intracranial EEG.
+jaschke2026constructing,German hematologic pathology corpus,no,Constructing a corpus of hematologic pathology notes for the fine-tuning of BERT models for named entity recognition.
+jin2026generative,Pan-cancer slide subtyping benchmark,no,Generative Anchor-Guided Federated Domain Generalization for Heterogeneous Pan Cancer Image Analysis
+kothari2026contextualized,Health advice divergence benchmark,no,Contextualized Divergence Detection in Health Advice: A Benchmark and Analysis
+lai2026deployable,Spinal endoscopy segmentation dataset,no,Deployable real-time spinal endoscopic instance segmentation with lightweight multi-scale attention mechanism.
+liu2025comprehensivea,Biliary atresia ultrasound dataset,no,Comprehensive images and serum biomarkers for biliary atresia and other cholestasis in pediatrics.
+marimuthu2026structured,MRI report extraction benchmark,no,Structured Radiology Intelligence: Extracting Structured Data from MRI Reports Using LLMs
+marshall2026severity,Oxygenation trajectory benchmark,no,The Severity Trap: Benchmarking Sequential Representation Learning for Oxygenation Trajectory Phenotyping in Acute Hypoxaemic Respiratory Failure
+mueller2026advancing,SICS-155,yes,Advancing automated phase recognition in cataract surgery through the SICS-155 challenge.
+nagy2026how,Temporal-replay diagnosis benchmark,no,How Cognitive Biases Propagate in LLM Clinical Differential Diagnosis
+nguyen2026perceptual,Pathology image usability score dataset,no,Perceptual quality assessment in digital pathology: Modeling diagnostic usability from expert opinions.
+ntanavaras2026synthetic,Synthetic diabetes conversation dataset,no,A Synthetic Conversational Dataset for Type 2 Diabetes Management
+ramosflores2025manual,Spanish Robson criteria corpus,no,Manual annotation of Robson criteria and obstetric entities: Inter-annotator agreement and initial NER models implementation.
+shao2026multic,Eyelid disorder image dataset,no,A multi-category eye image dataset for AI-based segmentation and analysis of eyelid disorders.
+suo2026modality,Multimodal breast ultrasound benchmark,no,A Modality-Aware Mixture-of-Experts Framework for Clinical Multimodal Breast Ultrasound Diagnosis
+tabatabaei2026multimodal,Slit-lamp and AS-OCT paired dataset,no,A multimodal paired slit-lamp photography and anterior segment optical coherence tomography dataset for anterior chamber biometry and cross-modality modelling.
+tan2024enrichment,Colonoscopic lesion classification dataset,no,"Enrichment, Borrowing, And Mining: A Data-Driven Approach To Colonoscopic Lesion Classification"
+wang2026pseudoret,Multi-target retinal segmentation benchmark,no,PseudoRET: A General Retinal Segmentation Framework with Multi-target Pseudo Embeddings
+wu2026multia,Femoral neck fracture CT dataset,no,A multi-view imaging dataset for Garden classification of femoral neck fractures
+xuanliu2025mammotracker,Mammogram lesion tracking dataset,no,MammoTracker: Mask-Guided Lesion Tracking in Temporal Mammograms
+yang2026multimodala,CHAMPS cause-of-death benchmark,no,A Multimodal Benchmark for Evaluating Cause-of-Death Inference Using Child Health and Mortality Data
+yuan2026diagnosis,Treatment selection reasoning benchmark,no,Diagnosis Before Treatment? Investigating Intermediate-Variable Reasoning in LLMs
+zhang2026low,Hyperspectral vision-language benchmark,no,Low-Rank Text-Guided Spectral Learning for Semi-supervised MHSI Segmentation
+zhang2026multifpe,Facial palsy severity annotations,no,MultiFPE: Multi-Representation Fusion Network for Facial Palsy Evaluation in Facial Videos.
+zhao2023soft,Soft tissue sarcoma MRI dataset,no,Soft Tissue Sarcoma Segmentation Network Based on Self-supervised Learning
+zhao2026pixel,Macular hole OCT dataset,no,Pixel-Level Segmented Longitudinal Optical Coherence Tomography Data of Macular Hole Surgery Outcomes.
+zuo2025hdcr,Cross-lingual medical misinformation corpus,no,HDCR: Cross-Lingual Medical Misinformation Detection Through Contrastive Claim-Evidence Reasoning

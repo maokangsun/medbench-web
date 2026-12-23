@@ -9,6 +9,9 @@ Inputs (read-only):
     full-text review, used for the display name and the task line
   - web/data/citations_manual.csv             : citation counts filled in by hand (or by a later
     lookup) for papers that have none in the master list; used only where the master list is empty
+  - web/data/display_names.csv                : display names set by hand, used before any name taken from
+    the resource description or the title. named_in_paper = no marks a short description written for
+    papers that give their benchmark no name; the CSV export says so
   - web/data/audits.json                      : audit records under the scoring form (SCHEMA below),
     keyed by bibkey, written by the audit pipeline. Empty until the audit is run. One record:
       {"schema": "form-2026-12-10", "audited_at": "YYYY-MM-DD",
@@ -51,6 +54,7 @@ CITATIONS_SNAPSHOT = "2026-11-28"  # citation counts used for screening and in t
 CITATION_RECORDS = os.path.join(ROOT_DIR, "search_filter", "data", "records", "citations.jsonl.gz")
 TITLE_LOOKUPS = os.path.join(ROOT_DIR, "search_filter", "data", "harvest", "citations", "title")
 MANUAL_CITATIONS = os.path.join(OUT_DIR, "citations_manual.csv")
+DISPLAY_NAMES = os.path.join(OUT_DIR, "display_names.csv")
 
 GENERIC_HEADS = ("a ", "an ", "the ", "this ", "our ", "new ", "novel ", "dataset", "benchmark", "corpus", "large ", "first ")
 
@@ -108,6 +112,23 @@ def load_manual_citations():
             if c.isdigit():
                 day = (r.get("looked_up") or "").strip()
                 out[r["bibkey"].strip()] = (int(c), dt.date.fromisoformat(day) if day else dt.date.today())
+    return out
+
+
+def load_display_names():
+    """bibkey -> (display name, unnamed) for rows with a name filled in."""
+    out = {}
+    if not os.path.exists(DISPLAY_NAMES):
+        return out
+    with open(DISPLAY_NAMES, encoding="utf-8-sig") as fp:
+        for r in csv.DictReader(fp):
+            bib, name = (r.get("bibkey") or "").strip(), (r.get("name") or "").strip()
+            named = (r.get("named_in_paper") or "").strip().lower()
+            if not name:
+                continue
+            if named not in ("yes", "no"):
+                raise SystemExit(f"display_names.csv: named_in_paper must be yes or no for {bib}")
+            out[bib] = (name, named == "no")
     return out
 
 
@@ -242,13 +263,17 @@ def main():
 
     audits = load_audits()
     manual = load_manual_citations()
+    names = load_display_names()
+    unknown = sorted(set(names) - {r["bibkey"].strip() for r in rows})
+    if unknown:
+        print(f"  display_names.csv: not on the master list, ignored: {', '.join(unknown)}")
 
     catalog = []
     for r in rows:
         bib = r["bibkey"].strip()
         title = (r.get("title") or "").strip()
         desc = described.get(bib, [])
-        name = display_name(title, desc)
+        name, unnamed = names.get(bib) or (display_name(title, desc), False)
         cit_raw = (r.get("citations") or "").strip()
         cit_known = cit_raw.isdigit()
         cpm = to_float(r.get("per_month"))
@@ -263,6 +288,7 @@ def main():
             "id": bib,
             "bibkey": bib,
             "name": name,
+            "unnamed": unnamed,
             "resource_name": name if name != title else "",
             "resource_desc": (desc[0].get("resource") or "").strip() if desc else "",
             "title": title,

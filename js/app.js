@@ -492,6 +492,7 @@ function renderRecommendations(filteredEnriched) {
           <span class="rec-rank">${idx + 1}</span>
           <div class="rec-ident">
             <button type="button" class="rec-name" data-open-bib="${esc(item.bibkey)}">${esc(item.name)}</button>
+            ${item.unnamed ? `<div class="rec-paper-title" title="${esc(item.title)}">${esc(item.title)}</div>` : ""}
             <div class="rec-meta-line" title="${esc(item.venue)}">${esc(venueYear(item))}</div>
           </div>
           <span class="rec-total">${item._total.toFixed(1)}<small>${isZh ? "综合分" : "Total"}</small></span>
@@ -558,7 +559,8 @@ function buildCsv(items) {
   const cols = [
     ["rank", (x, i) => i + 1],
     ["bibkey", x => x.bibkey],
-    ["name", x => (x.name.endsWith("…") ? "" : x.name)],
+    ["name", x => x.name],
+    ["name_note", x => (x.unnamed ? "description by MedBench Atlas; the paper gives no name" : "")],
     ["title", x => x.title],
     ["authors", x => x.authors],
     ["venue", x => x.venue_full || x.venue],

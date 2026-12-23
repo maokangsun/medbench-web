@@ -99,6 +99,7 @@ web/
     ├── catalog.json          # 审计总表 2,319 篇 + 引用快照（2026-11-28）+ 主方向
     ├── citation_ids.json     # 每篇论文在 OpenAlex 和 Semantic Scholar 的记录编号
     ├── citations_live.json   # 每周更新的引用数，网页显示用
+    ├── display_names.csv     # 人工指定的显示名；named_in_paper 填 no 表示论文没起名、显示的是描述，改完重跑构建脚本生效
     ├── citations_manual.csv  # 总表缺引用数的论文，人工或补查得到的引用数填在这里，重跑构建脚本生效
     └── audits.json           # 审计记录（尚未审计，目前为空；构建脚本只读不写）
 ```

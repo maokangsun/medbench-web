@@ -62,7 +62,8 @@ export function buildDuplicateIndex(items) {
     add(byId, String(it.doi || "").toLowerCase().trim(), it);
     add(byId, arxivDoi(it.arxiv), it);
     add(byTitle, normTitle(it.title), it);
-    add(byName, normTitle(it.resource_name || it.name), it);
+    // A description written for an unnamed benchmark is not a name another paper could repeat
+    if (!it.unnamed) add(byName, normTitle(it.resource_name || it.name), it);
   }
   return {
     find({ doi = "", arxivId = "", title = "", name = "" }) {
