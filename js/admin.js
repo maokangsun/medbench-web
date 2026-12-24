@@ -3,7 +3,7 @@
 
 import { RUBRIC_GROUPS, RUBRIC_CRITERIA } from "./rubric.js";
 import {
-  RECOMMEND_OPTIONS, ROLE_OPTIONS, SCOPE_QUESTIONS, SCOPE_OPTIONS, optionLabel, evidenceStatus, describeRecords, mismatchFor, mismatches, exportColumns,
+  RUBRIC_IDS, RECORDS, RECOMMEND_OPTIONS, ROLE_OPTIONS, SCOPE_QUESTIONS, SCOPE_OPTIONS, optionLabel, evidenceStatus, describeRecords, mismatchFor, mismatches, exportColumns,
 } from "./rating-form.js";
 import { adminListRatings, adminSetRatingHidden, deleteRating } from "./supabase-client.js";
 import { esc, showToast, toCsv, downloadText, paperUrl } from "./util.js";
@@ -23,10 +23,30 @@ const T = (zh, en) => ctx.lang === "zh" ? zh : en;
 const day = s => String(s || "").slice(0, 10);
 const paperName = r => ctx.items.get(r.bibkey)?.name || r.bibkey;
 
+// The database checks the scores but stores the other answers as sent. Drop anything of the wrong type,
+// so one malformed rating cannot stop the console from opening.
+function wellTyped(answers) {
+  const str = v => typeof v === "string";
+  const out = {};
+  for (const id of RUBRIC_IDS) {
+    const a = answers?.[id] || {};
+    const c = { score: Number(a.score) };
+    if (str(a.status)) c.status = a.status;
+    for (const f of RECORDS[id] || []) {
+      const v = a[f.key];
+      if (f.type === "many" ? Array.isArray(v) && v.every(str) : f.type === "int" ? Number.isInteger(v) : str(v)) c[f.key] = v;
+    }
+    out[id] = c;
+  }
+  const scope = Object.entries(answers?.scope || {}).filter(([, v]) => str(v));
+  if (scope.length) out.scope = Object.fromEntries(scope);
+  return out;
+}
+
 export async function loadAdminRatings(force = false) {
   if (A.rows && !force) return;
   A.loading ||= adminListRatings()
-    .then(rows => { A.rows = rows; A.error = ""; }, err => { A.error = err.message || String(err); })
+    .then(rows => { A.rows = rows.map(r => ({ ...r, answers: wellTyped(r.answers) })); A.error = ""; }, err => { A.error = err.message || String(err); })
     .finally(() => { A.loading = null; });
   await A.loading;
 }

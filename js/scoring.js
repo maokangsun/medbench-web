@@ -99,7 +99,9 @@ export function buildRecommendationReasons(item, humanStats, lang = "zh") {
 const BLOCKING_FLAGS = ["not_obtainable", "not_evaluable", "snapshot_unavailable"];
 
 export function pickTopRecommendations(enrichedItems, auditedFirst = true) {
-  const eligible = enrichedItems.filter(x => !(x.flags || []).some(f => BLOCKING_FLAGS.includes(f)));
+  // A submitted paper is recommended only after an admin has reviewed it; until then it is just listed
+  const eligible = enrichedItems.filter(x => !(x.submission_id && !x.reviewed_at)
+    && !(x.flags || []).some(f => BLOCKING_FLAGS.includes(f)));
   if (!eligible.length) return [];
   const audited = eligible.filter(x => x.llm_score !== null);
   const pool = auditedFirst && audited.length >= 3 ? audited : eligible;

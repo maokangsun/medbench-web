@@ -1124,7 +1124,7 @@ function renderSubmissionsTab(host) {
                   ${repoUrl ? `<span>· <a href="${esc(repoUrl)}" target="_blank" rel="noopener">${isZh ? "数据或代码" : "Data or code"} ↗</a></span>` : ""}
                 </div>
               </div>
-              <div class="mono" style="font-size:12px;color:var(--ink-muted);">${isZh ? `引用 ${s.citations}（投稿者填写）` : `${s.citations} citations (self-reported)`}</div>
+              <div class="mono" style="font-size:12px;color:var(--ink-muted);">${isZh ? `引用 ${s.citations_typed ?? s.citations}（投稿者填写）` : `${s.citations_typed ?? s.citations} citations (self-reported)`}</div>
             </div>
             ${s.task ? `<p style="margin:0;font-size:12.5px;color:var(--ink-secondary);background:var(--bg-subtle);padding:8px 11px;border-radius:7px;">${esc(s.task)}</p>` : ""}
             ${s.modalities.length ? `<p class="small-muted">${isZh ? "模态：" : "Modalities: "}${esc(s.modalities.map(k => modalityLabel(k, state.lang)).join(isZh ? "、" : ", "))}</p>` : ""}
@@ -1575,13 +1575,16 @@ const existingPapers = () => [...state.allSubmissions, ...state.submittedItems, 
 
 function fillSubmitForm(p) {
   const fields = { doi: p.doi, name: p.name, category: p.category, title: p.title, venue: p.venue, year: p.year,
-    repo: p.repo_url, role: p.role, citations: p.citations, task: p.task, author: p.submitted_by };
+    repo: p.repo_url, role: p.role, citations: p.citations_typed ?? p.citations, task: p.task, author: p.submitted_by };
   for (const [k, v] of Object.entries(fields)) document.getElementById(`sub-${k}`).value = v ?? "";
   document.querySelectorAll("#sub-modalities input").forEach(b => { b.checked = p.modalities.includes(b.value); });
 }
 
 function lastRater() {
-  try { return JSON.parse(localStorage.getItem(NAME_KEY)) || {}; } catch { return {}; }
+  try {
+    const last = JSON.parse(localStorage.getItem(NAME_KEY)) || {};
+    return last.uid === state.auth.user?.id ? last : {};   // not the name of someone else on this computer
+  } catch { return {}; }
 }
 
 // With a submission: edit its details. Without: add a new paper.
@@ -1936,8 +1939,13 @@ function bindEvents() {
       const venueInp = document.getElementById("sub-venue");
       const yearInp = document.getElementById("sub-year");
       const citInp = document.getElementById("sub-citations");
-      if (m.title && !titleInp.value.trim()) titleInp.value = m.title;
-      if (m.venue && !venueInp.value.trim()) venueInp.value = m.venue;
+      // Fill empty fields, and those still holding what the previous lookup put there
+      const fill = (inp, value) => {
+        if (inp.value.trim() && inp.value !== inp.dataset.autofill) return;
+        inp.value = inp.dataset.autofill = value || "";
+      };
+      fill(titleInp, m.title);
+      fill(venueInp, m.venue);
       if (m.year) yearInp.value = String(m.year);
       if (typeof m.citations === "number") citInp.value = String(m.citations);
       if (beforeWindow(m)) return showTooEarly(m.published || m.year);
@@ -2041,7 +2049,7 @@ function bindEvents() {
           state.meta?.max_cpm || 50
         );
         const typedName = document.getElementById("sub-author").value.trim();
-        if (typedName) localStorage.setItem(NAME_KEY, JSON.stringify({ ...lastRater(), reviewer: typedName }));
+        if (typedName) localStorage.setItem(NAME_KEY, JSON.stringify({ ...lastRater(), uid: state.auth.user.id, reviewer: typedName }));
         resetSubmitForm();
         if (rateNext) return openRatePage(saved.bibkey);
         closeSubmitModal();

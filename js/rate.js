@@ -42,7 +42,8 @@ const draftKey = () => `medbench_rating_draft_v1:${S.auth.user.id}:${S.item.bibk
 const saveDraft = () => writeJson(localStorage, draftKey(), { ...S.form, form_version: RUBRIC_SCHEMA });
 
 function emptyForm() {
-  const last = readJson(localStorage, NAME_KEY);
+  const saved = readJson(localStorage, NAME_KEY);
+  const last = saved.uid === S.auth.user.id ? saved : {};   // not the name of someone else on this computer
   return {
     reviewer: last.reviewer || "", role: last.role || "", track: "", recommend: null, concern: "", locked: false,
     scope: {}, answers: {}, cases: {}, note: "",
@@ -477,7 +478,7 @@ async function submit() {
       bibkey: S.item.bibkey, form_version: RUBRIC_SCHEMA, reviewer: f.reviewer.trim(), role: f.role, track: f.track.trim(),
       recommend: f.recommend, concern: f.concern.trim(), note: f.note.trim(), answers,
     });
-    writeJson(localStorage, NAME_KEY, { reviewer: f.reviewer.trim(), role: f.role });
+    writeJson(localStorage, NAME_KEY, { uid: S.auth.user.id, reviewer: f.reviewer.trim(), role: f.role });
     localStorage.removeItem(key);
     S.mine = { ...f, answers };
     S.showMissing = false;

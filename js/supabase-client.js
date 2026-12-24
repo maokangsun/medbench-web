@@ -1,9 +1,9 @@
 // Supabase Backend Adapter for MedBench Atlas
-// Dynamically imports @supabase/supabase-js v2 from jsDelivr ESM ONLY when configured.
+// Loads js/vendor/supabase-js only when configured.
 
 import { APP_CONFIG } from "./config.js";
 
-let _client = null;
+let _client = null;   // a promise
 
 export function normalizeSupabaseUrl(rawUrl) {
   const s = String(rawUrl || "").trim();
@@ -25,17 +25,18 @@ export function isSupabaseConfigured() {
   );
 }
 
-export async function getSupabase() {
-  if (!isSupabaseConfigured()) return null;
-  if (_client) return _client;
-  const { createClient } = await import("./vendor/supabase-js-2.121.0.js");
-  _client = createClient(normalizeSupabaseUrl(APP_CONFIG.SUPABASE_URL), APP_CONFIG.SUPABASE_ANON_KEY, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: true,
-    },
-  });
+// One client per page, also when several parts ask at once: the sign-in code in the address works only once.
+export function getSupabase() {
+  if (!isSupabaseConfigured()) return Promise.resolve(null);
+  _client ??= import("./vendor/supabase-js-2.121.0.js").then(({ createClient }) =>
+    createClient(normalizeSupabaseUrl(APP_CONFIG.SUPABASE_URL), APP_CONFIG.SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: "pkce",   // sign-in returns a one-time code, so no token ends up in the address bar or history
+      },
+    }));
   return _client;
 }
 
@@ -64,11 +65,9 @@ export async function signOut() {
   const sb = await getSupabase();
   if (!sb) return;
   try {
-    await sb.auth.signOut({ scope: "global" });
-  } catch {
-    try {
-      await sb.auth.signOut({ scope: "local" });
-    } catch { /* ignore */ }
+    // "local": other computers stay signed in, where a rating may be half filled in
+    await sb.auth.signOut({ scope: "local" });
+  } catch { /* the token is removed below */
   } finally {
     // Ensure no stale Supabase auth tokens remain in localStorage
     try {
@@ -127,7 +126,9 @@ function mapRating(r) {
 }
 
 export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
-  const citations = Number(s.citations || 0);
+  // Before an admin has reviewed the paper, only a count found by the DOI lookup is used, not a typed one
+  const typed = Number(s.citations || 0);
+  const citations = s.reviewed_at || (s.doi_meta?.source && Number(s.doi_meta.citations) === typed) ? typed : 0;
   // Capped at 100: a submitted paper can have more citations than any paper in the list
   const norm = (x, max) => Math.min(100, 100 * Math.log10(1 + x) / Math.log10(1 + Math.max(1, max)));
   const cNorm = norm(citations, maxCitations);
@@ -161,6 +162,7 @@ export function mapSubmissionRow(s, maxCitations = 7472, maxCpm = 50) {
     language_component: true,
     data_access: s.data_access || "not_stated",
     citations,
+    citations_typed: typed,   // for the edit form and the admin console
     cit_known: citations > 0,
     cpm,
     citation_score: citationScore,
@@ -192,7 +194,7 @@ async function rpc(name, args) {
 // { bibkey: Rating[] }, newest first.
 export async function fetchRatings() {
   if (!isSupabaseConfigured()) return {};
-  const byBib = {};
+  const byBib = Object.create(null);   // keys come from users: "constructor" must be an ordinary key
   for (const row of (await rpc("list_ratings")) || []) {
     (byBib[row.bibkey] = byBib[row.bibkey] || []).push(mapRating(row));
   }
